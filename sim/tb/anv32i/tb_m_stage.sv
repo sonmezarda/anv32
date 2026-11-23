@@ -285,14 +285,13 @@ module tb_m_stage
         if (errors == 0)
             $display("  PASS  all %0d checks passed", tests);
         else
-            $display("  DONE  %0d/%0d checks FAILED", errors, tests);
+            $fatal(1, "  DONE  %0d/%0d checks FAILED", errors, tests);
         $display("----------------------------------------------------------");
         $finish;
     end
 
     initial begin
         #100000;
-        $display("  [TIMEOUT] testbench hung");
-        $finish;
+        $fatal(1, "tb_m_stage: testbench hung");
     end
 endmodule

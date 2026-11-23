@@ -25,6 +25,8 @@
 // invalidate_i drops every line from the next cycle on (the valid bits are
 // flops). Use it after new code has been written to memory; a refill already
 // in flight still completes.
+// rst_i discards in-flight work. For a local reset with memory still running,
+// stop core requests and wait for idle_o before asserting it.
 module anv32_icache #(
     parameter int unsigned SIZE_BYTES = 8192,
     parameter int unsigned LINE_BYTES = 64,
@@ -34,6 +36,7 @@ module anv32_icache #(
     input  logic              clk_i,
     input  logic              rst_i,
     input  logic              invalidate_i,
+    output logic              idle_o,         // no line request or refill in flight
 
     input  logic              req_valid_i,
     input  logic [31:0]       req_addr_i,
@@ -90,6 +93,7 @@ module anv32_icache #(
     assign req_ready_o     = lookup_hit;
     assign mem_req_valid_o = state_q == REQ;
     assign mem_req_addr_o  = {miss_line_q, {OFFSET_W{1'b0}}};
+    assign idle_o          = state_q == IDLE;
 
     // ---- Tags --------------------------------------------------------------
     logic [TAG_W-1:0] tag_ram [0:LINES-1];

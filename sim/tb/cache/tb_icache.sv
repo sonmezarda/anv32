@@ -51,6 +51,7 @@ module tb_icache_run #(
     ) dut (
         .clk_i          (clk),
         .rst_i          (rst),
+        .idle_o         (),
         .invalidate_i   (invalidate),
         .req_valid_i    (req_valid),
         .req_addr_i     (req_addr),
@@ -310,7 +311,7 @@ module tb_icache;
         end
 
         if (total_errors == 0) $display("  PASS  all %0d checks passed", total_checks);
-        else                   $display("  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
+        else                   $fatal(1, "  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
         $finish;
     end
 endmodule

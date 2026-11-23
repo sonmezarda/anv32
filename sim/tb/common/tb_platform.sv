@@ -186,6 +186,7 @@ module tb_platform #(
             ) icache (
                 .clk_i          (clk),
                 .rst_i          (rst),
+                .idle_o         (),
                 .invalidate_i   (1'b0),
                 .req_valid_i    (instr_req),
                 .req_addr_i     (instr_addr),
@@ -282,6 +283,7 @@ module tb_platform #(
             ) dcache (
                 .clk_i         (clk),
                 .rst_i         (rst),
+                .idle_o        (),
                 .invalidate_i  (1'b0),
                 .drained_o     (drained),
                 .req_valid_i   (mem_valid && ram_sel),

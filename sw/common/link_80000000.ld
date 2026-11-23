@@ -23,9 +23,13 @@ SECTIONS {
   } > RAM
 
   .bss (NOLOAD) : {
+    . = ALIGN(4);
+    _bss_start = .;
     *(.sbss .sbss.*)
     *(.bss .bss.*)
     *(COMMON)
+    . = ALIGN(4);
+    _bss_end = .;
   } > RAM
 
   . = ALIGN(16);

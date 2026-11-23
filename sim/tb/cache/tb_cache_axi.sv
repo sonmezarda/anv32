@@ -65,7 +65,7 @@ module tb_dcache_axi_run #(
     anv32_dcache #(
         .SIZE_BYTES(SIZE_BYTES), .LINE_BYTES(LINE_BYTES), .MEM_DW(MEM_DW), .WBUF_DEPTH(WBUF_DEPTH)
     ) dcache (
-        .clk_i(clk), .rst_i(rst), .invalidate_i(invalidate), .drained_o(drained),
+        .clk_i(clk), .rst_i(rst), .idle_o(), .invalidate_i(invalidate), .drained_o(drained),
         .req_valid_i(req_valid), .req_addr_i(req_addr), .req_wdata_i(req_wdata), .req_we_i(req_we),
         .req_ready_o(req_ready), .rdata_o(rdata),
         .mem_rd_valid_o(rd_valid), .mem_rd_ready_i(rd_ready), .mem_rd_addr_o(rd_addr),
@@ -286,7 +286,7 @@ module tb_icache_axi_run #(
     logic [MEM_DW-1:0] rbeat;
 
     anv32_icache #(.SIZE_BYTES(SIZE_BYTES), .LINE_BYTES(LINE_BYTES), .MEM_DW(MEM_DW), .SYNC_TAGS(SYNC_TAGS)) icache (
-        .clk_i(clk), .rst_i(rst), .invalidate_i(invalidate),
+        .clk_i(clk), .rst_i(rst), .idle_o(), .invalidate_i(invalidate),
         .req_valid_i(req_valid), .req_addr_i(req_addr), .req_ready_o(req_ready), .rdata_o(rdata),
         .mem_req_valid_o(rd_valid), .mem_req_ready_i(rd_ready), .mem_req_addr_o(rd_addr),
         .mem_rvalid_i(rvalid), .mem_rdata_i(rbeat)
@@ -489,7 +489,7 @@ module tb_cache_axi;
         end
 
         if (total_errors == 0) $display("  PASS  all %0d checks passed", total_checks);
-        else                   $display("  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
+        else                   $fatal(1, "  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
         $finish;
     end
 endmodule

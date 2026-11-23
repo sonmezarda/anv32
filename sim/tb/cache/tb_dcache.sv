@@ -66,6 +66,7 @@ module tb_dcache_run #(
     ) dut (
         .clk_i         (clk),
         .rst_i         (rst),
+        .idle_o        (),
         .invalidate_i  (invalidate),
         .drained_o     (drained),
         .req_valid_i   (req_valid),
@@ -458,7 +459,7 @@ module tb_dcache;
         end
 
         if (total_errors == 0) $display("  PASS  all %0d checks passed", total_checks);
-        else                   $display("  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
+        else                   $fatal(1, "  DONE  %0d/%0d checks FAILED", total_errors, total_checks);
         $finish;
     end
 endmodule

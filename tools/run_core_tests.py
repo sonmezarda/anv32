@@ -163,10 +163,12 @@ def build_tb(args: argparse.Namespace, repo: Path, suite: str, core: str, out_di
 
 
 def run_test(args: argparse.Namespace, repo: Path, sim: Path, prog: Path, test: dict,
-             mem_wait: bool | int) -> dict:
+             mem_wait: bool | int, reset_phase: str = "") -> dict:
     """mem_wait: False = none, True = random wait states on both ports,
     n = every data access waits n cycles."""
     cmd = [str(sim), f"+prog={prog}", f"+max_cycles={test.get('max_cycles', 200000)}"]
+    if reset_phase:
+        cmd.append(f"+reset_phase={reset_phase}")
     if mem_wait is True:
         cmd += ["+mem_wait", "+imem_wait"]
     elif mem_wait:
@@ -249,11 +251,14 @@ def main() -> int:
                 # stall is guaranteed rather than left to the random pattern.
                 variants = [False] + ([True, *test.get("mem_wait_fixed", [])] if waits else [])
                 for mem_wait in variants:
-                    result = run_test(args, repo, sim, prog, test, mem_wait)
-                    result.update({"suite": suite, "test": test["name"], "core": core, "mem_wait": mem_wait})
-                    results.append(result)
-                    if result["status"] == "ERROR":
-                        print(result["output"], end="")
+                    reset_phases = [""] + (test.get("ext_reset_phases", []) if suite == "ext" else [])
+                    for reset_phase in reset_phases:
+                        result = run_test(args, repo, sim, prog, test, mem_wait, reset_phase)
+                        name = test["name"] + (f"/{reset_phase}" if reset_phase else "")
+                        result.update({"suite": suite, "test": name, "core": core, "mem_wait": mem_wait})
+                        results.append(result)
+                        if result["status"] == "ERROR":
+                            print(result["output"], end="")
 
     print()
     print(f"{'suite':<5} {'test':<18} {'core':<9} {'wait':<5} {'status':<8} {'code':>4} {'cycles':>7}")

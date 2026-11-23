@@ -205,7 +205,7 @@ module tb_fetch_stage;
         // ====================================================================
         $display("\n==== %0d checks, %0d failures ====", checks, errors);
         if (errors == 0) $display("==== ALL TESTS PASSED ====");
-        else             $display("==== %0d TEST(S) FAILED ====", errors);
+        else             $fatal(1, "==== %0d TEST(S) FAILED ====", errors);
         $finish;
     end
 endmodule

@@ -1,4 +1,6 @@
 [
+  { "name": "soc_startup",       "src": "sw/tests/soc/soc_startup.c",       "max_cycles": 50000,
+    "ext_reset_phases": ["i_ar", "i_r", "d_ar", "d_r", "aw", "w", "b", "done"] },
   { "name": "soc_regs",          "src": "sw/tests/soc/soc_regs.c",          "max_cycles": 20000 },
   { "name": "soc_alias",         "src": "sw/tests/soc/soc_alias.c",         "max_cycles": 20000 },
   { "name": "soc_unmapped",      "src": "sw/tests/soc/soc_unmapped.c",      "max_cycles": 20000,

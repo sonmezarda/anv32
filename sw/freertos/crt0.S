@@ -1,6 +1,6 @@
-    # Startup for FreeRTOS programs (sw/freertos/link.ld). Unlike
-    # sw/common/crt0.S it clears .bss: the kernel relies on its zero-initialised
-    # globals, and the BRAM image does not cover .bss.
+    # Startup for FreeRTOS programs (sw/freertos/link.ld). Clears .bss: the
+    # kernel relies on its zero-initialised globals, and the BRAM image does
+    # not cover .bss.
     .section .text.init
     .globl _start
     .type _start, @function

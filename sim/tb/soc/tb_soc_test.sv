@@ -16,6 +16,7 @@
 //   +prog=<base>        image base name: loads <base>_lane[0-3].hex into the
 //                       BRAM, or <base>.hex into external RAM
 //   +max_cycles=<n>     timeout (default 200000)
+//   +reset_phase=<p>    warm reset during i_ar/i_r/d_ar/d_r/aw/w/b/done; AXI keeps running
 module tb_soc_test #(
     parameter int unsigned CORE_TYPE   = 2,
     parameter int unsigned BRAM_ADDR_W = 10,
@@ -53,12 +54,47 @@ module tb_soc_test #(
     logic [7:0]  d_wstrb;
     int unsigned i_errors, d_errors;
 
+    // Stall selected channels to make each reset boundary deterministic. The
+    // AXI slaves get only the initial reset: a local SoC reset cannot erase
+    // transactions that a PS HP port has already accepted.
+    logic axi_rst = 1'b1;
+    logic hold_iar = 0, hold_ir = 0, hold_dar = 0, hold_dr = 0;
+    logic hold_aw = 0, hold_w = 0, hold_b = 0;
+    logic i_arready_mem, i_rvalid_mem, d_arready_mem, d_rvalid_mem;
+    logic d_awready_mem, d_wready_mem, d_bvalid_mem;
+    logic aw_seen = 0, w_seen = 0;
+    logic ir_seen = 0, dr_seen = 0, core_reset_q = 1;
+    int unsigned i_reads = 0, d_reads = 0, d_addresses = 0, d_beats = 0;
+
+    assign i_arready = i_arready_mem && !hold_iar;
+    assign i_rvalid  = i_rvalid_mem && !hold_ir;
+    assign d_arready = d_arready_mem && !hold_dar;
+    assign d_rvalid  = d_rvalid_mem && !hold_dr;
+    assign d_awready = d_awready_mem && !hold_aw;
+    assign d_wready  = d_wready_mem && !hold_w;
+    assign d_bvalid  = d_bvalid_mem && !hold_b;
+
+    always @(posedge clk_i) begin
+        if (d_awvalid && d_awready) aw_seen <= 1'b1;
+        if (d_wvalid && d_wready)   w_seen  <= 1'b1;
+        if (i_rvalid && i_rready)   ir_seen <= 1'b1;
+        if (d_rvalid && d_rready)   dr_seen <= 1'b1;
+        i_reads <= i_reads + int'(i_arvalid && i_arready) - int'(i_rvalid && i_rready && i_rlast);
+        d_reads <= d_reads + int'(d_arvalid && d_arready) - int'(d_rvalid && d_rready && d_rlast);
+        d_addresses <= d_addresses + int'(d_awvalid && d_awready) - int'(d_bvalid && d_bready);
+        d_beats <= d_beats + int'(d_wvalid && d_wready) - int'(d_bvalid && d_bready);
+        core_reset_q <= dut.rst_i;
+        if (HAS_EXT_RAM && core_reset_q && !dut.rst_i &&
+            (i_reads != 0 || d_reads != 0 || d_addresses != 0 || d_beats != 0))
+            $fatal(1, "core restarted with AXI transactions outstanding");
+    end
+
     axi3_mem #(.DW(64), .NAME("instruction port"), .INIT_BASE(EXT_AXI), .INIT_WORDS(EXT_WORDS)) imem (
-        .clk(clk_i), .rst(!rst_n_i),
+        .clk(clk_i), .rst(axi_rst),
         .s_axi_arid(i_arid), .s_axi_araddr(i_araddr), .s_axi_arlen(i_arlen), .s_axi_arsize(i_arsize),
-        .s_axi_arburst(i_arburst), .s_axi_arvalid(i_arvalid), .s_axi_arready(i_arready),
+        .s_axi_arburst(i_arburst), .s_axi_arvalid(i_arvalid && !hold_iar), .s_axi_arready(i_arready_mem),
         .s_axi_rid(i_rid), .s_axi_rdata(i_rdata), .s_axi_rresp(i_rresp), .s_axi_rlast(i_rlast),
-        .s_axi_rvalid(i_rvalid), .s_axi_rready(i_rready),
+        .s_axi_rvalid(i_rvalid_mem), .s_axi_rready(i_rready && !hold_ir),
         .s_axi_awid(6'd0), .s_axi_awaddr(32'd0), .s_axi_awlen(4'd0), .s_axi_awsize(3'd3),
         .s_axi_awburst(2'b01), .s_axi_awvalid(1'b0), .s_axi_awready(),
         .s_axi_wid(6'd0), .s_axi_wdata(64'd0), .s_axi_wstrb(8'd0), .s_axi_wlast(1'b1),
@@ -69,16 +105,16 @@ module tb_soc_test #(
     );
 
     axi3_mem #(.DW(64), .NAME("data port"), .INIT_BASE(EXT_AXI), .INIT_WORDS(EXT_WORDS)) dmem (
-        .clk(clk_i), .rst(!rst_n_i),
+        .clk(clk_i), .rst(axi_rst),
         .s_axi_arid(d_arid), .s_axi_araddr(d_araddr), .s_axi_arlen(d_arlen), .s_axi_arsize(d_arsize),
-        .s_axi_arburst(d_arburst), .s_axi_arvalid(d_arvalid), .s_axi_arready(d_arready),
+        .s_axi_arburst(d_arburst), .s_axi_arvalid(d_arvalid && !hold_dar), .s_axi_arready(d_arready_mem),
         .s_axi_rid(d_rid), .s_axi_rdata(d_rdata), .s_axi_rresp(d_rresp), .s_axi_rlast(d_rlast),
-        .s_axi_rvalid(d_rvalid), .s_axi_rready(d_rready),
+        .s_axi_rvalid(d_rvalid_mem), .s_axi_rready(d_rready && !hold_dr),
         .s_axi_awid(d_awid), .s_axi_awaddr(d_awaddr), .s_axi_awlen(d_awlen), .s_axi_awsize(d_awsize),
-        .s_axi_awburst(d_awburst), .s_axi_awvalid(d_awvalid), .s_axi_awready(d_awready),
+        .s_axi_awburst(d_awburst), .s_axi_awvalid(d_awvalid && !hold_aw), .s_axi_awready(d_awready_mem),
         .s_axi_wid(d_wid), .s_axi_wdata(d_wdata), .s_axi_wstrb(d_wstrb), .s_axi_wlast(d_wlast),
-        .s_axi_wvalid(d_wvalid), .s_axi_wready(d_wready),
-        .s_axi_bid(d_bid), .s_axi_bresp(d_bresp), .s_axi_bvalid(d_bvalid), .s_axi_bready(d_bready),
+        .s_axi_wvalid(d_wvalid && !hold_w), .s_axi_wready(d_wready_mem),
+        .s_axi_bid(d_bid), .s_axi_bresp(d_bresp), .s_axi_bvalid(d_bvalid_mem), .s_axi_bready(d_bready && !hold_b),
         .poke_valid(1'b0), .poke_addr(32'd0), .poke_data(32'd0),
         .pending_writes(), .errors(d_errors)
     );
@@ -160,6 +196,7 @@ module tb_soc_test #(
 
     initial begin
         string prog;
+        string reset_phase;
         int unsigned max_cycles;
         int unsigned cycle;
 
@@ -167,18 +204,77 @@ module tb_soc_test #(
             $fatal(1, "missing +prog=<image base>");
         end
         if (!$value$plusargs("max_cycles=%d", max_cycles)) max_cycles = 200000;
+        // Neither an FPGA BRAM reload nor a PS copy of .text/.data guarantees
+        // zero-filled .bss. Poison memory before loading the actual image.
         if (HAS_EXT_RAM) begin
+            for (int i = 0; i < EXT_WORDS; i++) begin
+                imem.init_ram[i] = 32'ha5a5_a5a5;
+                dmem.init_ram[i] = 32'ha5a5_a5a5;
+            end
             $readmemh({prog, ".hex"}, imem.init_ram);
             $readmemh({prog, ".hex"}, dmem.init_ram);
         end else begin
+            for (int i = 0; i < (1 << BRAM_ADDR_W); i++) begin
+                dut.ram.lane[0].mem[i] = 8'ha5;
+                dut.ram.lane[1].mem[i] = 8'ha5;
+                dut.ram.lane[2].mem[i] = 8'ha5;
+                dut.ram.lane[3].mem[i] = 8'ha5;
+            end
             $readmemh({prog, "_lane0.hex"}, dut.ram.lane[0].mem);
             $readmemh({prog, "_lane1.hex"}, dut.ram.lane[1].mem);
             $readmemh({prog, "_lane2.hex"}, dut.ram.lane[2].mem);
             $readmemh({prog, "_lane3.hex"}, dut.ram.lane[3].mem);
         end
 
-        repeat (5) @(posedge clk_i);
+        if ($value$plusargs("reset_phase=%s", reset_phase)) begin
+            if (!HAS_EXT_RAM) $fatal(1, "reset_phase needs HAS_EXT_RAM");
+            case (reset_phase)
+                "i_ar": hold_iar = 1;
+                "d_ar": hold_dar = 1;
+                "i_r", "d_r", "done": ; // stop a refill after its first beat, or wait for completion
+                "aw":   hold_w = 1;
+                "w":    hold_aw = 1;
+                "b":    hold_b = 1;
+                default: $fatal(1, "unknown reset phase: %s", reset_phase);
+            endcase
+        end
+
+        repeat (5) @(negedge clk_i);
+        axi_rst = 1'b0;
         rst_n_i = 1'b1;
+
+        if (reset_phase != "") begin
+            // A timeout must fail rather than silently omit a reset scenario.
+            for (cycle = 0; cycle < max_cycles; cycle++) begin
+                @(negedge clk_i);
+                if ((reset_phase == "i_ar" && i_arvalid) ||
+                    (reset_phase == "i_r" && ir_seen) ||
+                    (reset_phase == "d_ar" && d_arvalid) ||
+                    (reset_phase == "d_r" && dr_seen) ||
+                    (reset_phase == "aw" && aw_seen) ||
+                    (reset_phase == "w" && w_seen) ||
+                    (reset_phase == "b" && d_bvalid_mem) ||
+                    (reset_phase == "done" && dut.led_reg == LED_PASS)) break;
+            end
+            if (cycle == max_cycles) $fatal(1, "reset phase %s was never reached", reset_phase);
+            if (reset_phase == "i_r") hold_ir = 1;
+            if (reset_phase == "d_r") hold_dr = 1;
+            rst_n_i = 1'b0;
+            repeat (3) @(negedge clk_i);
+            rst_n_i = 1'b1;
+            // Hold the response beyond the POR interval: CPU release must
+            // wait for AXI to finish, however long the slave takes.
+            repeat (12) @(negedge clk_i);
+            if (reset_phase != "done" && !dut.rst_i)
+                $fatal(1, "core restarted before AXI drained (%s)", reset_phase);
+            hold_iar = 0; hold_ir = 0; hold_dar = 0; hold_dr = 0;
+            hold_aw = 0; hold_w = 0; hold_b = 0;
+            for (cycle = 0; cycle < max_cycles; cycle++) begin
+                @(negedge clk_i);
+                if (!dut.rst_i) break;
+            end
+            if (cycle == max_cycles) $fatal(1, "AXI drain did not finish (%s)", reset_phase);
+        end
 
         for (cycle = 0; cycle < max_cycles; cycle++) begin
             @(posedge clk_i);

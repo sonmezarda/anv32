@@ -13,6 +13,9 @@
 // the NN accelerator) waits until every buffered store is in memory, so a
 // device or another bus master it signals sees the data. Without
 // HAS_EXT_RAM the AXI ports stay idle and the region reads as zero.
+// A local reset stops the core first, lets both AXI ports finish all accepted
+// work, then resets the caches and adapters before restarting. Keep the AXI
+// clock/slaves running and ext_addr_offset_i stable throughout that drain.
 //
 // anv32_soc_top wraps this for FPGA boards whose pins match its ports.
 module anv32_soc
@@ -168,6 +171,7 @@ module anv32_soc
     // synthesis translate_on
 
     logic rst_i;
+    logic reset_req;
     logic [POR_CYCLES-1:0] por_shift = '0;
     logic boot_reset;       // UART boot trigger: reset the SoC into the bootloader
     logic boot_req;         // SYSCTRL STATUS.BOOT_REQ
@@ -234,7 +238,7 @@ module anv32_soc
         end
     endgenerate
 
-    assign rst_i        = ~por_shift[POR_CYCLES-1];
+    assign reset_req    = ~por_shift[POR_CYCLES-1];
     assign debug_leds   = ~led_reg[3:0];
     assign external_irq = gpio_irq_pending || nn_accel_irq;
 
@@ -256,7 +260,7 @@ module anv32_soc
                         (mem_addr & ~(BRAM_SIZE - 1)) != BRAM_BASE &&
                         (mem_addr & ~(EXT_RAM_SIZE - 1)) != EXT_RAM_BASE;
 
-    assign cpu_req.valid = mem_valid && !drain_wait;
+    assign cpu_req.valid = mem_valid && !drain_wait && !rst_i;
     assign cpu_req.addr  = mem_addr;
     assign cpu_req.wdata = mem_wdata;
     assign cpu_req.we    = mem_we;
@@ -379,6 +383,27 @@ module anv32_soc
             logic [31:0] dc_wr_addr;
             logic [63:0] dc_wr_data;
             logic [7:0]  dc_wr_strb;
+            logic        ic_idle, dc_idle;
+            logic        cache_rst;
+
+            // Only the FPGA's initial reset may discard AXI state. Later
+            // resets must keep partial AW/W transfers, refills and B responses
+            // alive. Initialising to RESET also initialises the caches before
+            // their idle flags are known in a four-state simulation.
+            typedef enum logic [1:0] {RESET, RUN, DRAIN} reset_state_t;
+            reset_state_t reset_state_q = RESET;
+
+            assign rst_i     = reset_req || reset_state_q != RUN;
+            assign cache_rst = reset_state_q == RESET;
+
+            always_ff @(posedge clk_i) begin
+                unique case (reset_state_q)
+                    RESET: if (!reset_req) reset_state_q <= RUN;
+                    RUN:   if (reset_req)  reset_state_q <= DRAIN;
+                    DRAIN: if (ic_idle && dc_idle) reset_state_q <= RESET;
+                    default: reset_state_q <= RESET;
+                endcase
+            end
 
             assign instr_ready = instr_ext ? ic_ready : 1'b1;
             assign instr_rdata = instr_ext_q ? ic_rdata : bram_instr;
@@ -391,9 +416,10 @@ module anv32_soc
                 .SYNC_TAGS (1'b0)
             ) icache (
                 .clk_i          (clk_i),
-                .rst_i          (rst_i),
+                .rst_i          (cache_rst),
                 .invalidate_i   (1'b0),
-                .req_valid_i    (instr_req && instr_ext),
+                .idle_o         (ic_idle),
+                .req_valid_i    (instr_req && instr_ext && !rst_i),
                 .req_addr_i     (instr_addr),
                 .req_ready_o    (ic_ready),
                 .rdata_o        (ic_rdata),
@@ -406,7 +432,7 @@ module anv32_soc
 
             anv32_cache_axi #(.MEM_DW(64), .BEATS(I_BEATS), .ID_W(6), .ID(6'd0), .HAS_WRITE(1'b0)) icache_axi (
                 .clk_i        (clk_i),
-                .rst_i        (rst_i),
+                .rst_i        (cache_rst),
                 .addr_offset_i(ext_addr_offset_i),
                 .rd_valid_i   (ic_rd_valid),
                 .rd_ready_o   (ic_rd_ready),
@@ -468,9 +494,10 @@ module anv32_soc
                 .WBUF_DEPTH(DCACHE_WBUF)
             ) dcache (
                 .clk_i         (clk_i),
-                .rst_i         (rst_i),
+                .rst_i         (cache_rst),
                 .invalidate_i  (1'b0),
                 .drained_o     (dcache_drained),
+                .idle_o        (dc_idle),
                 .req_valid_i   (fast_req[FAST_EXT].valid),
                 .req_addr_i    (fast_req[FAST_EXT].addr),
                 .req_wdata_i   (fast_req[FAST_EXT].wdata),
@@ -493,7 +520,7 @@ module anv32_soc
 
             anv32_cache_axi #(.MEM_DW(64), .BEATS(D_BEATS), .ID_W(6), .ID(6'd1), .HAS_WRITE(1'b1)) dcache_axi (
                 .clk_i        (clk_i),
-                .rst_i        (rst_i),
+                .rst_i        (cache_rst),
                 .addr_offset_i(ext_addr_offset_i),
                 .rd_valid_i   (dc_rd_valid),
                 .rd_ready_o   (dc_rd_ready),
@@ -546,6 +573,7 @@ module anv32_soc
                 .m_axi_bready (m_axi_d_bready)
             );
         end else begin : g_no_ext_ram
+            assign rst_i              = reset_req;
             assign instr_ready        = 1'b1;
             assign instr_rdata        = bram_instr;
             assign dcache_drained     = 1'b1;
