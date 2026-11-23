@@ -23,6 +23,9 @@ make bus          # bus decoder, bridge and register aliases
 make icache       # instruction cache, several geometries
 make dcache       # data cache, several geometries
 make cache_axi    # both caches through the AXI3 adapter
+make host         # PS AXI-Lite control, FIFOs and frame ACK
+make host-smoke   # full SoC, shared AXI DDR and PS frame capture
+make host-python  # PS loader/capture tests, no PYNQ dependency
 make list         # list registered tests
 ```
 
@@ -45,6 +48,8 @@ address, write address and write data channels independently and after
 random delays, answers in order, and checks the protocol and that no read
 overlaps a write it has not answered yet. At the end of each data run the
 cache is invalidated and every word ever written is read back through AXI.
+Any failed check or timeout in these cache testbenches exits non-zero, so
+`make all` and CI fail too.
 
 `make WARN=1 <test>` shows Verilator lint warnings, and `EXTRA_VFLAGS="..."`
 passes extra flags to Verilator.
@@ -98,8 +103,19 @@ into two `axi3_mem` models. A protocol error there fails the test, and so
 does an MMIO access while a store is still in the data cache's write buffer.
 `soc_unmapped` is left out, as `0x8000_0000` is no longer unmapped.
 
+The SoC testbench fills RAM with `0xA5` before loading the program, so a
+missing `.bss` initialisation cannot pass by relying on zero-filled simulation
+memory. `soc_startup` checks byte and word globals and initialised data. In
+the ext suite it also runs eight warm-reset variants: a stalled instruction
+or data read address, a partially returned instruction or data burst, only
+the write address accepted, only the write data accepted, a delayed write
+response, and a restart after the program has changed its globals. The AXI
+slaves keep running through each local reset. The core must stay in reset
+until all requests and responses have drained, then run the program again.
+
 | Test                | Covers |
 | ------------------- | ------ |
+| `soc_startup`        | `.bss` initialisation on dirty RAM and after a warm reset; initialised data remains intact |
 | `soc_regs`          | register reset values and read-back (UART, I2C, NN, SYSCTRL) |
 | `soc_alias`         | SET/CLR/XOR register aliases, including byte and halfword stores |
 | `soc_unmapped`      | unmapped addresses ignore writes, read zero, leave RAM alone |
@@ -188,7 +204,7 @@ Options:
 Build outputs go to `build/sw/<name>/` for C and `build/asm/<name>/` for
 assembly.
 
-C programs are linked with `sw/common/crt0.S`. It sets up the stack, calls
+C programs are linked with `sw/common/crt0.S`. It sets up the stack, clears `.bss`, calls
 `main()`, stores the return value in `_test_result`, then executes `EBREAK`.
 
 ## Memory wait states
@@ -223,6 +239,10 @@ spike.raw.log    spike.norm.log    core.norm.log    pipeline.log    commit.diff
 `make asm-golden-run` produces the logs without running the diff.
 
 ## Doom on the simulation platform
+
+For the full PS-controlled SoC, AXI3 DDR, loader and frame ACK path, use
+`--platform host`; the commands and register ABI are in
+[pynq_doom.md](pynq_doom.md). The mode below is the earlier bare-core platform.
 
 ```sh
 python3 tools/run_doom_sim.py --core anv32im1 --video build/doom/doom.mp4

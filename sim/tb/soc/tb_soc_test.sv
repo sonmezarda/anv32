@@ -148,6 +148,7 @@ module tb_soc_test #(
         .uart_tx_o(uart_line),
         .debug_leds(debug_leds),
         .ext_addr_offset_i(EXT_OFFSET),
+        .host_req_i('0), .host_rsp_o(), .host_error_o(),
         .m_axi_i_arid(i_arid), .m_axi_i_araddr(i_araddr), .m_axi_i_arlen(i_arlen),
         .m_axi_i_arsize(i_arsize), .m_axi_i_arburst(i_arburst), .m_axi_i_arlock(),
         .m_axi_i_arcache(), .m_axi_i_arprot(), .m_axi_i_arqos(),

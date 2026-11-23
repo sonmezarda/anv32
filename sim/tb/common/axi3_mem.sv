@@ -22,13 +22,20 @@
 // the first few are printed with NAME.
 `timescale 1ns/1ps
 
+// Optional common backing store for two HP ports and the PS test driver.
+// Normal unit tests retain their per-instance memory and init_ram arrays.
+package axi3_mem_pkg;
+    logic [31:0] shared_words [int unsigned];
+endpackage
+
 module axi3_mem #(
     parameter int unsigned DW   = 64,
     parameter int unsigned ID_W = 6,
     parameter logic [31:0] SEED = 32'h1D0F_2B4A,
     parameter string       NAME = "axi3_mem",
     parameter logic [31:0] INIT_BASE  = 32'h0,
-    parameter int unsigned INIT_WORDS = 0
+    parameter int unsigned INIT_WORDS = 0,
+    parameter bit SHARED = 0
 )(
     input  logic              clk,
     input  logic              rst,
@@ -91,12 +98,15 @@ module axi3_mem #(
 
     function automatic logic [31:0] read_word(logic [31:0] addr);
         int unsigned w = addr >> 2;
+        if (SHARED) return axi3_mem_pkg::shared_words.exists(w) != 0 ?
+                           axi3_mem_pkg::shared_words[w] : init_word(w);
         if (in_init(addr)) return init_ram[(addr - INIT_BASE) >> 2];
         return mem.exists(w) ? mem[w] : init_word(w);
     endfunction
 
     function automatic void write_word(logic [31:0] addr, logic [31:0] value);
-        if (in_init(addr)) init_ram[(addr - INIT_BASE) >> 2] = value;
+        if (SHARED) axi3_mem_pkg::shared_words[addr >> 2] = value;
+        else if (in_init(addr)) init_ram[(addr - INIT_BASE) >> 2] = value;
         else               mem[addr >> 2] = value;
     endfunction
 

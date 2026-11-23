@@ -174,7 +174,7 @@ $(FETCH_TEST_LANE_HEX) &: $(FETCH_TEST_HEX_SRC) $(HEX_SPLIT)
 #            SRC_<t>  source list
 #            HEX_<t>  hex prerequisites (lane files) needed at run time, if any
 # ---------------------------------------------------------------------------
-TESTS := de m fetch_top bus icache dcache cache_axi
+TESTS := de m fetch_top bus icache dcache cache_axi host
 
 TOP_de := tb_de_stage
 SRC_de := \
@@ -243,6 +243,12 @@ SRC_cache_axi := \
 	sim/tb/common/axi3_mem.sv \
 	sim/tb/cache/tb_cache_axi.sv
 HEX_cache_axi :=
+
+TOP_host := tb_host
+SRC_host := rtl/include/anv32_bus_pkg.sv \
+    rtl/soc/bus/anv32_axi_lite_slave.sv \
+    rtl/peripherals/host/anv32_host_periph.sv sim/tb/soc/tb_host.sv
+HEX_host :=
 
 SRC_program_fetch := \
 	$(COMMON_PKGS) \
@@ -351,7 +357,7 @@ check_test = $(if $(filter $(1),$(TESTS)),,$(error Unknown test '$(1)'. Known te
 
 .DEFAULT_GOAL := de
 
-.PHONY: all help list test hex sw-fetch boot load boot-test cpu-run mem-ready-trace core-tests soc-configs riscv-tests arch-test check bench corebench fpga-eval fpga fpga-c fpga-asm asm-golden-run asm-diff-test asm-hard-test c-fetch c-run $(TESTS) build-% run-% clean
+.PHONY: all help list test hex sw-fetch boot load boot-test cpu-run mem-ready-trace core-tests soc-configs riscv-tests arch-test check bench corebench fpga-eval fpga fpga-c fpga-asm asm-golden-run asm-diff-test asm-hard-test c-fetch c-run host-smoke host-python $(TESTS) build-% run-% clean
 .SECONDEXPANSION:
 
 all: $(addprefix run-,$(TESTS))
@@ -657,6 +663,7 @@ SOC_CONFIGS := \
 	HAS_CLINT=0,HAS_GPIO=0,HAS_NN=0,HAS_SYSCTRL=0,HAS_UART=0,HAS_I2C=0,HAS_BOOTLOADER=0 \
 	MTIME_FREQ=27000000 \
 	HAS_EXT_RAM=1 HAS_EXT_RAM=1,RESET_TO_EXT=1,HAS_BOOTLOADER=0 \
+	HAS_EXT_RAM=1,RESET_TO_EXT=1,HAS_BOOTLOADER=0,HAS_HOST=1 \
 	HAS_EXT_RAM=1,CORE_TYPE=0,ICACHE_SIZE=4096,DCACHE_SIZE=16384,DCACHE_WBUF=8
 
 soc-configs:
@@ -687,7 +694,13 @@ arch-test:
 
 # Everything that runs without Spike or hardware: unit tests, SoC configuration
 # lint, core/SoC tests, riscv-tests and the benchmark self-checks.
-check: all soc-configs core-tests boot-test riscv-tests bench
+check: all soc-configs core-tests boot-test riscv-tests bench host-smoke host-python
+
+host-smoke:
+	$(PYTHON) tools/run_host_sim.py --cores "$(TEST_CORES)"
+
+host-python:
+	$(PYTHON) -m unittest discover -s tools/tests -v
 
 bench:
 	@args=( \
@@ -834,6 +847,9 @@ help:
 	@echo "  make icache          Run tb_icache.sv (instruction cache, several geometries)"
 	@echo "  make dcache          Run tb_dcache.sv (data cache, several geometries)"
 	@echo "  make cache_axi       Run tb_cache_axi.sv (both caches through the AXI3 adapter)"
+	@echo "  make host            Test AXI-Lite control, console/input FIFOs and frame mailbox"
+	@echo "  make host-smoke      Run PS-controlled DDR frame capture on the SoC"
+	@echo "  make host-python     Test PS image loader and frame capture without PYNQ"
 	@echo "  make all             Run all registered tests"
 	@echo "  make test TEST=name  Run a registered test"
 	@echo "  make hex             Generate byte-lane hex from PROG ($(PROG))"

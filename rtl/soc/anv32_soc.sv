@@ -49,6 +49,7 @@ module anv32_soc
     // core at EXT_RAM_BASE, where another bus master has put the program;
     // it excludes the bootloader.
     parameter bit          HAS_EXT_RAM  = 1'b0,
+    parameter bit          HAS_HOST     = 1'b0, // PS control, console and frame mailbox
     parameter bit          RESET_TO_EXT = 1'b0,
     parameter int unsigned ICACHE_SIZE  = 8192,
     parameter int unsigned ICACHE_LINE  = 64,
@@ -66,6 +67,9 @@ module anv32_soc
     output logic [3:0]  debug_leds,
 
     input  logic [31:0] ext_addr_offset_i,
+    input  bus_req_t    host_req_i,
+    output bus_rsp_t    host_rsp_o,
+    output logic        host_error_o,
 
     // AXI3 master of the instruction cache (reads only)
     output logic [5:0]  m_axi_i_arid,
@@ -138,11 +142,12 @@ module anv32_soc
     localparam int unsigned FAST_PERIPH = 3;
     localparam int unsigned FAST_CLINT  = 4;
     localparam int unsigned FAST_EXT    = 5;
-    localparam int unsigned FAST_N      = 6;
-    localparam logic [FAST_N-1:0][31:0] FAST_BASE =     // index 5 .. 0
-        {EXT_RAM_BASE, CLINT_BASE, MMIO_BASE, NN_BASE, BRAM_BASE, GPIO0_BASE};
+    localparam int unsigned FAST_HOST   = 6;
+    localparam int unsigned FAST_N      = 7;
+    localparam logic [FAST_N-1:0][31:0] FAST_BASE =     // index 6 .. 0
+        {EXT_DEVICE_BASE, EXT_RAM_BASE, CLINT_BASE, MMIO_BASE, NN_BASE, BRAM_BASE, GPIO0_BASE};
     localparam logic [FAST_N-1:0][31:0] FAST_MASK =
-        {~(EXT_RAM_SIZE - 1), ~(CLINT_SIZE - 1), ~(MMIO_SIZE - 1), ~(NN_SIZE - 1),
+        {~(MMIO_SLOT_SIZE - 1), ~(EXT_RAM_SIZE - 1), ~(CLINT_SIZE - 1), ~(MMIO_SIZE - 1), ~(NN_SIZE - 1),
          ~(BRAM_SIZE - 1), ~(MMIO_SLOT_SIZE - 1)};
 
     // Peripheral bus: behind a register slice, one extra cycle per access
@@ -167,11 +172,15 @@ module anv32_soc
             $fatal(1, "anv32_soc: BOOT_SIZE (%0d) does not fit the BRAM", BOOT_SIZE);
         if (RESET_TO_EXT && (!HAS_EXT_RAM || HAS_BOOTLOADER))
             $fatal(1, "anv32_soc: RESET_TO_EXT needs HAS_EXT_RAM and no bootloader");
+        if (HAS_HOST && (!HAS_EXT_RAM || !RESET_TO_EXT || HAS_BOOTLOADER))
+            $fatal(1, "anv32_soc: HAS_HOST needs external RAM, RESET_TO_EXT and no bootloader");
     end
     // synthesis translate_on
 
     logic rst_i;
     logic reset_req;
+    logic por_reset, host_hold, reset_done;
+    logic [31:0] ext_offset, host_offset;
     logic [POR_CYCLES-1:0] por_shift = '0;
     logic boot_reset;       // UART boot trigger: reset the SoC into the bootloader
     logic boot_req;         // SYSCTRL STATUS.BOOT_REQ
@@ -238,9 +247,31 @@ module anv32_soc
         end
     endgenerate
 
-    assign reset_req    = ~por_shift[POR_CYCLES-1];
+    assign por_reset    = ~por_shift[POR_CYCLES-1];
+    assign reset_req    = por_reset || host_hold;
+    assign ext_offset   = HAS_HOST ? host_offset : ext_addr_offset_i;
     assign debug_leds   = ~led_reg[3:0];
     assign external_irq = gpio_irq_pending || nn_accel_irq;
+
+    generate
+        if (HAS_HOST) begin : g_host
+            anv32_host_periph #(.CLK_FREQ(CLK_FREQ)) host (
+                .clk_i(clk_i), .rst_i(por_reset), .core_rst_i(rst_i), .reset_done_i(reset_done),
+                .axi_error_i((m_axi_i_rvalid && m_axi_i_rresp[1]) ||
+                             (m_axi_d_rvalid && m_axi_d_rresp[1]) ||
+                             (m_axi_d_bvalid && m_axi_d_bresp[1])),
+                .host_req_i(host_req_i), .host_rsp_o(host_rsp_o), .host_error_o(host_error_o),
+                .guest_req_i(fast_req[FAST_HOST]), .guest_rsp_o(fast_rsp[FAST_HOST]),
+                .hold_o(host_hold), .addr_offset_o(host_offset)
+            );
+        end else begin : g_no_host
+            assign host_hold = 1'b0;
+            assign host_offset = 32'b0;
+            assign host_rsp_o = '{ready: 1'b1, fast: 1'b1, rdata: 32'b0};
+            assign host_error_o = 1'b0;
+            assign fast_rsp[FAST_HOST] = '{ready: 1'b1, fast: 1'b1, rdata: 32'b0};
+        end
+    endgenerate
 
     // ---- Bus fabric ---------------------------------------------------------
     // The core's request first passes through a read-data register stage that
@@ -395,6 +426,7 @@ module anv32_soc
 
             assign rst_i     = reset_req || reset_state_q != RUN;
             assign cache_rst = reset_state_q == RESET;
+            assign reset_done = cache_rst;
 
             always_ff @(posedge clk_i) begin
                 unique case (reset_state_q)
@@ -433,7 +465,7 @@ module anv32_soc
             anv32_cache_axi #(.MEM_DW(64), .BEATS(I_BEATS), .ID_W(6), .ID(6'd0), .HAS_WRITE(1'b0)) icache_axi (
                 .clk_i        (clk_i),
                 .rst_i        (cache_rst),
-                .addr_offset_i(ext_addr_offset_i),
+                .addr_offset_i(ext_offset),
                 .rd_valid_i   (ic_rd_valid),
                 .rd_ready_o   (ic_rd_ready),
                 .rd_addr_i    (ic_rd_addr),
@@ -521,7 +553,7 @@ module anv32_soc
             anv32_cache_axi #(.MEM_DW(64), .BEATS(D_BEATS), .ID_W(6), .ID(6'd1), .HAS_WRITE(1'b1)) dcache_axi (
                 .clk_i        (clk_i),
                 .rst_i        (cache_rst),
-                .addr_offset_i(ext_addr_offset_i),
+                .addr_offset_i(ext_offset),
                 .rd_valid_i   (dc_rd_valid),
                 .rd_ready_o   (dc_rd_ready),
                 .rd_addr_i    (dc_rd_addr),
@@ -574,6 +606,7 @@ module anv32_soc
             );
         end else begin : g_no_ext_ram
             assign rst_i              = reset_req;
+            assign reset_done         = rst_i;
             assign instr_ready        = 1'b1;
             assign instr_rdata        = bram_instr;
             assign dcache_drained     = 1'b1;

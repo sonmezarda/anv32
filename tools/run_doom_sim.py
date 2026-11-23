@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 import run_core_tests
+from anv32_host import write_manifest
 
 DOOMGENERIC_URL = "https://github.com/ozkl/doomgeneric.git"
 DOOMGENERIC_COMMIT = "e257a09527062bfb986b6e5e0780839b6cbd5b71"
@@ -119,6 +120,8 @@ def build_image(args, repo: Path, dg: Path, picolibc: Path, wad: Path, out: Path
         "-ffunction-sections", "-fdata-sections",
         f"-specs={picolibc / PICOLIBC_SPECS}", f"--picolibc-prefix={picolibc}",
         *DOOM_DEFINES, f"-I{dg}",
+        f"-DPLATFORM_CPU_HZ={args.cpu_hz}u",
+        *(["-DPLATFORM_HOST=1"] if args.platform == "host" else []),
     ]
     objects = []
     for src in doom_sources(dg):
@@ -140,6 +143,7 @@ def build_image(args, repo: Path, dg: Path, picolibc: Path, wad: Path, out: Path
         verbose=args.verbose)
     run([args.size, elf])
     run([args.objcopy, "-O", "binary", elf, out / "doom.bin"], verbose=args.verbose)
+    write_manifest(out / "doom.bin", args.cpu_hz, args.platform)
     run([sys.executable, repo / "tools/bin_to_hex.py", out / "doom.bin", out / "doom.hex"],
         verbose=args.verbose, stdout=subprocess.DEVNULL)
     return out / "doom.hex"
@@ -184,6 +188,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--core", choices=sorted(CORE_DEFINES), default="anv32im1")
+    parser.add_argument("--platform", choices=("sim", "host"), default="sim",
+                        help="legacy simulation device or PS-controlled SoC mailbox")
+    parser.add_argument("--cpu-hz", type=int, default=50_000_000,
+                        help="actual CPU clock used by Doom's millisecond clock")
+    parser.add_argument("--build-only", action="store_true", help="emit ELF, binary and load manifest without simulation")
     parser.add_argument("--wad", type=Path, help="doom1.wad (default: Debian shareware package)")
     parser.add_argument("--max-cycles", type=int, default=1_500_000_000)
     parser.add_argument("--max-frames", type=int, default=0)
@@ -220,6 +229,8 @@ def main() -> None:
     parser.add_argument("--verilator", default="verilator")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
+    if args.cpu_hz < 1000 or args.cpu_hz % 1000:
+        parser.error("--cpu-hz must be a positive multiple of 1000")
 
     repo = Path(__file__).resolve().parent.parent
     third_party = repo / "build/third_party"
@@ -232,6 +243,20 @@ def main() -> None:
     wad = get_wad(args, third_party)
 
     hex_file = build_image(args, repo, dg, picolibc, wad, out)
+    if args.build_only:
+        print(f"built {out / 'doom.json'}")
+        return
+    if args.platform == "host":
+        import run_host_sim
+        run_host_sim.run_image(repo, hex_file, out, args.core, args.cpu_hz,
+                               args.max_cycles, args.max_frames, verbose=args.verbose)
+        frames = out / f"frames_{args.core}.bin"
+        conv = [sys.executable, repo / "tools/doom_frames.py", frames,
+                "--out-dir", out / f"frames_{args.core}", "--png", args.png]
+        if args.video:
+            conv += ["--video", args.video]
+        run(conv, verbose=args.verbose)
+        return
     sim = build_sim(args, repo, out)
 
     frames = out / f"frames_{args.core}.bin"
@@ -250,7 +275,9 @@ def main() -> None:
             f.write(line)
             if not line.startswith("[platform] frame"):
                 print(line, end="", flush=True)
-        proc.wait()
+        code = proc.wait()
+        if code:
+            raise RuntimeError(f"Doom simulation failed ({code}); see {log}")
 
     conv = [sys.executable, repo / "tools/doom_frames.py", frames,
             "--out-dir", out / f"frames_{args.core}"]

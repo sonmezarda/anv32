@@ -24,6 +24,9 @@ jobs:
       - name: SoC configurations
         run: make soc-configs
 
+      - name: PS control, DDR frame capture and loader
+        run: make host-smoke host-python TEST_CORES=anv32im2
+
       - name: Core, SoC and FreeRTOS tests
         run: make core-tests
 

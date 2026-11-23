@@ -21,7 +21,9 @@ what comes next.
   a memory 20 cycles away, gameplay runs at about 1.6 CPI on `anv32im1` and
   1.75 on `anv32im2`, against 1.33 and 1.51 with single-cycle memory and
   about 31 without caches. Running it on the PYNQ-Z2 needs DDR access over
-  AXI and a video output.
+  AXI and a video output. A PS-controlled wrapper, loader and frame capture
+  path now run on the full SoC with shared AXI3 DDR models; see
+  [pynq_doom.md](pynq_doom.md). Physical DDR/timing and HDMI remain to test.
 
 ## anv32i1 is frozen
 
@@ -55,9 +57,9 @@ nested interrupts, a debug module, accelerator interfaces.
 - Access faults for addresses with no slave behind them, checked in the core
   so the trap is precise
 - I2C0 on the shared register front end, so it gets the atomic aliases too
-- AXI-Lite bridge for Zynq (PYNQ-Z2) and for the Linux-capable core
-- GPIO, SPI, timer, PWM, watchdog and a second UART. The address slots and,
-  for GPIO and SYSCTRL, the register layouts are already defined; see
+- Board validation of the PYNQ-Z2 AXI-Lite host control and AXI3 DDR path
+- SPI, timer, PWM, watchdog and a second UART. GPIO and SYSCTRL are
+  implemented; the remaining address slots are already defined; see
   [memory_map.md](memory_map.md#register-status).
 - SYSCTRL board ID / build ID registers
 - DMA / stream engine for the NN accelerator

@@ -14,7 +14,8 @@ addresses assigned but no hardware behind them yet.
 | `0x1001_0000` - `0x1001_FFFF` | 64 KiB | NN accelerator aperture |
 | `0x1002_0000` - `0x1002_FFFF` | 64 KiB | Reserved: DMA / stream engine |
 | `0x1003_0000` - `0x100F_FFFF` | 832 KiB | Reserved accelerator apertures |
-| `0x2000_0000` - `0x2FFF_FFFF` | 256 MiB | Reserved external memory-mapped devices |
+| `0x2000_0000` - `0x2000_0FFF` | 4 KiB | PS host frame/console/input mailbox (`HAS_HOST`); otherwise read-as-zero |
+| `0x2000_1000` - `0x2FFF_FFFF` | 256 MiB - 4 KiB | Reserved external memory-mapped devices |
 | `0x8000_0000` - `0x8FFF_FFFF` | 256 MiB | External RAM behind the instruction and data caches (`HAS_EXT_RAM`; reads as zero without it) |
 
 ## Low-Speed MMIO Slots
@@ -57,6 +58,20 @@ still sit in its write buffer when the core moves on; an access to anything
 other than the BRAM or external RAM therefore waits until every buffered
 store is in memory, so a device, or another bus master that device signals,
 sees the data.
+
+With external RAM enabled, a local reset first stops the core's requests,
+then waits for both caches to finish refills and for all buffered writes and
+their AXI responses. Only then are the caches and AXI adapters reset and the
+core restarted. The AXI clock and memory must keep running during this drain;
+keep `ext_addr_offset_i` unchanged until it completes. Reprogramming the FPGA
+also requires the PS-facing AXI ports to be idle before their logic is lost.
+
+Cache invalidation is not exposed by the SoC yet. Load a program and its
+initial data before releasing reset; PS writes to memory already cached by
+the running core are not automatically visible to it. AXI error responses
+are not yet reported as access faults; with `HAS_HOST`, read/write errors
+set a sticky diagnostic bit in the PS control interface. Its register map,
+reset/DDR loading protocol and frame ACK are in [pynq_doom.md](pynq_doom.md).
 
 BRAM, GPIO0, the data cache, the NN accelerator and the CLINT hang directly
 off the first address decoder. SYSCTRL, UART0 and I2C0 sit behind a register slice

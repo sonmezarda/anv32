@@ -71,6 +71,7 @@ SOC_SOURCES = [
     "rtl/peripherals/nn_accelerator/dense_layer_engine.sv",
     "rtl/peripherals/nn_accelerator/nn_accel_periph.sv",
     "rtl/soc/anv32_boot_trigger.sv",
+    "rtl/peripherals/host/anv32_host_periph.sv",
     "rtl/cache/anv32_icache.sv",
     "rtl/cache/anv32_dcache.sv",
     "rtl/cache/anv32_cache_axi.sv",

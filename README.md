@@ -17,7 +17,7 @@ with UART, I2C, a CLINT timer and a first int8 neural-network accelerator that
 runs FreeRTOS, and a Verilator-based test and benchmark flow. Most development happens on a Tang
 Nano 9K (Gowin GW1NR-9); the design has also been run on a PYNQ-Z2.
 
-This is a work in progress. A superscalar core, a Linux-capable core, GPIO,
+This is a work in progress. A superscalar core, a Linux-capable core,
 SPI, timers and more are planned; see
 [Status](#status) and the [roadmap](docs/roadmap.md).
 
@@ -106,7 +106,7 @@ external RAM ones, and builds without external RAM.
 | Parameter | Default | Meaning |
 |---|---|---|
 | `CORE_TYPE` | `2` | 0 = i1, 1 = im1, 2 = im2 |
-| `MUL_PIPE` | `0` | `anv32im2` only: register the multiplier output, so a multiply takes two cycles. Raises Fmax on 7-series FPGAs; no gain on the GW1NR-9 |
+| `MUL_PIPE` | `0` | `anv32im2` only: register the multiplier output, so a multiply takes two cycles. Raises measured Fmax on both targets; at the Tang Nano 9K's fixed 27 MHz, `0` needs fewer cycles |
 | `BRAM_ADDR_W` | `13` | Word address width of the code/data BRAM (13 = 32 KiB) |
 | `CLK_FREQ` | `27_000_000` | Clock in Hz; sets UART baud and I2C SCL timing |
 | `MTIME_FREQ` | `1_000_000` | CLINT `mtime` rate in Hz; must divide `CLK_FREQ` |
@@ -115,6 +115,7 @@ external RAM ones, and builds without external RAM.
 | `HAS_BOOTLOADER` | `1` | UART bootloader in the top `BOOT_SIZE` (1 KiB) of the BRAM; needs UART and SYSCTRL |
 | `BOOT_BAUD` | `115_200` | Baud rate of the UART boot trigger |
 | `HAS_EXT_RAM` | `0` | External RAM at `0x8000_0000` behind an instruction and a data cache, each with an AXI3 master port (`anv32_soc` only) |
+| `HAS_HOST` | `0` | PS control and frame/console/input mailbox; needs external RAM, `RESET_TO_EXT` and no bootloader |
 | `RESET_TO_EXT` | `0` | Start the core at `0x8000_0000`, where another bus master has loaded the program; needs `HAS_EXT_RAM` and no bootloader |
 | `ICACHE_SIZE`, `ICACHE_LINE` | `8192`, `64` | Instruction cache size and line, in bytes |
 | `DCACHE_SIZE`, `DCACHE_LINE`, `DCACHE_WBUF` | `8192`, `32`, `4` | Data cache size and line in bytes, write buffer entries |
@@ -326,7 +327,9 @@ Working today: the three cores, UART, I2C, the CLINT, the UART bootloader,
 the first NN accelerator, the MNIST demo, and FreeRTOS on `anv32im1`/`anv32im2` (in
 simulation and on the Tang Nano 9K). An instruction cache and a write-through
 data cache for external memory work in simulation, where Doom runs through
-them; they are not in an FPGA build yet. All three cores pass riscv-tests and riscv-arch-test for the
+them. The [PYNQ host wrapper and Doom capture flow](docs/pynq_doom.md) run
+through the full SoC and AXI in simulation; the DDR path has not yet been
+tested on a board. All three cores pass riscv-tests and riscv-arch-test for the
 extensions they implement (RV32I/RV32IM, Zicsr and the machine-mode
 privileged suite); the only skipped tests need optional features listed under
 the limitations below. Planned next:
@@ -334,8 +337,7 @@ the limitations below. Planned next:
 - A superscalar core alongside the current in-order ones
 - A Linux-capable core (S/U modes, MMU, atomics)
 - A more capable NN accelerator
-- GPIO, SPI, timer and PWM peripherals. Their addresses and register layouts
-  are already defined, but most are not implemented yet; see
+- SPI, timer and PWM peripherals. Their addresses are already defined; see
   [`docs/memory_map.md`](docs/memory_map.md#register-status).
 - Access faults on unmapped addresses
 - Vectored interrupts, an interrupt controller and general-purpose timers

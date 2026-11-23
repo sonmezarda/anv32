@@ -1,8 +1,7 @@
 /*
- * doomgeneric port for the anv32 simulation platform. The game draws into an
- * 8-bit indexed 320x200 buffer (CMAP256); each finished frame is handed to
- * the testbench together with the palette. There is no input yet, so the
- * game runs its attract mode: title screen and demo playback.
+ * doomgeneric port for the anv32 simulation platform or PS-controlled SoC.
+ * Draws into an indexed 320x200 buffer (CMAP256). The host variant waits for
+ * a frame/palette ACK and accepts Doom key events from the PS mailbox.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -44,8 +43,15 @@ void DG_Init(void)
 
 void DG_DrawFrame(void)
 {
+    __asm__ volatile ("" ::: "memory");
     PLATFORM_PALETTE = (uint32_t)(uintptr_t)colors;
     PLATFORM_FRAME = (uint32_t)(uintptr_t)DG_ScreenBuffer;
+#ifdef PLATFORM_HOST
+    // The host copies the frame and palette before acknowledging it. Keep
+    // the game's buffers unchanged until that snapshot has completed.
+    while (PLATFORM_STATUS & 1u) { }
+#endif
+    __asm__ volatile ("" ::: "memory");
 }
 
 uint32_t DG_GetTicksMs(void)
@@ -63,9 +69,17 @@ void DG_SleepMs(uint32_t ms)
 
 int DG_GetKey(int *pressed, unsigned char *key)
 {
+#ifdef PLATFORM_HOST
+    uint32_t event = PLATFORM_KEY;
+    if (!(event & 0x80000000u)) return 0;
+    *pressed = (event >> 8) & 1u;
+    *key = (unsigned char)event;
+    return 1;
+#else
     (void)pressed;
     (void)key;
     return 0;
+#endif
 }
 
 void DG_SetWindowTitle(const char *title)
