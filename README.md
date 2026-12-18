@@ -316,6 +316,7 @@ sw/              crt0, linker scripts, examples, FPGA programs, FreeRTOS port
 tools/           build, hex conversion, Spike diff, benchmark and MNIST scripts
 third_party/     FreeRTOS kernel, CoreMark, CV32E40P (submodules)
 fpga/gowin/      Gowin project
+fpga/pynq/       PYNQ-Z2 build: logic, PS control block, Vivado and JTAG scripts
 fpga/eval/       core-only Fmax/utilization flow (Gowin, Vivado)
 docs/            memory map, simulation, benchmarks, roadmap, reports
 ```

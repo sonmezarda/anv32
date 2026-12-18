@@ -52,6 +52,7 @@ module tb_icache_run #(
         .clk_i          (clk),
         .rst_i          (rst),
         .invalidate_i   (invalidate),
+        .idle_o         (),
         .req_valid_i    (req_valid),
         .req_addr_i     (req_addr),
         .req_ready_o    (req_ready),

@@ -36,6 +36,7 @@ module anv32_dcache #(
     input  logic                rst_i,
     input  logic                invalidate_i,
     output logic                drained_o,
+    output logic                idle_o,
 
     input  logic                req_valid_i,
     input  logic [31:0]         req_addr_i,
@@ -128,6 +129,7 @@ module anv32_dcache #(
     assign mem_rd_valid_o = state_q == REQ;
     assign mem_rd_addr_o  = {miss_line_q, {OFFSET_W{1'b0}}};
     assign drained_o      = drained;
+    assign idle_o         = state_q == IDLE && drained;
 
     // ---- Store data on the beat --------------------------------------------
     logic [MEM_DW-1:0] store_data;

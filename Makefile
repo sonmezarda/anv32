@@ -174,7 +174,7 @@ $(FETCH_TEST_LANE_HEX) &: $(FETCH_TEST_HEX_SRC) $(HEX_SPLIT)
 #            SRC_<t>  source list
 #            HEX_<t>  hex prerequisites (lane files) needed at run time, if any
 # ---------------------------------------------------------------------------
-TESTS := de m fetch_top bus icache dcache cache_axi
+TESTS := de m fetch_top bus icache dcache cache_axi ps_ctrl
 
 TOP_de := tb_de_stage
 SRC_de := \
@@ -243,6 +243,13 @@ SRC_cache_axi := \
 	sim/tb/common/axi3_mem.sv \
 	sim/tb/cache/tb_cache_axi.sv
 HEX_cache_axi :=
+
+TOP_ps_ctrl := tb_ps_ctrl
+SRC_ps_ctrl := \
+	rtl/include/anv32_bus_pkg.sv \
+	fpga/pynq/anv32_ps_ctrl.sv \
+	sim/tb/pynq/tb_ps_ctrl.sv
+HEX_ps_ctrl :=
 
 SRC_program_fetch := \
 	$(COMMON_PKGS) \
@@ -834,6 +841,7 @@ help:
 	@echo "  make icache          Run tb_icache.sv (instruction cache, several geometries)"
 	@echo "  make dcache          Run tb_dcache.sv (data cache, several geometries)"
 	@echo "  make cache_axi       Run tb_cache_axi.sv (both caches through the AXI3 adapter)"
+	@echo "  make ps_ctrl         Run tb_ps_ctrl.sv (PYNQ-Z2 PS control block)"
 	@echo "  make all             Run all registered tests"
 	@echo "  make test TEST=name  Run a registered test"
 	@echo "  make hex             Generate byte-lane hex from PROG ($(PROG))"

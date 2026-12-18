@@ -34,6 +34,7 @@ module anv32_icache #(
     input  logic              clk_i,
     input  logic              rst_i,
     input  logic              invalidate_i,
+    output logic              idle_o,
 
     input  logic              req_valid_i,
     input  logic [31:0]       req_addr_i,
@@ -88,6 +89,7 @@ module anv32_icache #(
     assign fill_done  = fill_beat && beat_q == BEAT_W'(BEATS - 1);
 
     assign req_ready_o     = lookup_hit;
+    assign idle_o          = state_q == IDLE;
     assign mem_req_valid_o = state_q == REQ;
     assign mem_req_addr_o  = {miss_line_q, {OFFSET_W{1'b0}}};
 

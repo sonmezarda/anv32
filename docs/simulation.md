@@ -281,6 +281,12 @@ memory takes one write every `--wr-interval` cycles and answers it
 every buffered store is in memory. Each cache configuration gets its own
 simulator build.
 
+`--pynq` runs the same image on the PYNQ-Z2 logic instead
+(`sim/tb/pynq/tb_pynq.sv`): the whole SoC with its caches, DDR as two AXI3
+memory models behind the HP ports, and the testbench starting the core and
+reading its console and frames through the control block the way the board's
+JTAG script does. See [`fpga/pynq/README.md`](../fpga/pynq/README.md).
+
 ## Benchmarks
 
 ```sh

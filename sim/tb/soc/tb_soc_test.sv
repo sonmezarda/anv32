@@ -105,13 +105,17 @@ module tb_soc_test #(
     ) dut (
         .clk_i(clk_i),
         .rst_n_i(rst_n_i),
+        .soft_reset_i(1'b0),
         .gpio_irq_i(gpio_irq_i),
         .uart_rx_i(uart_line),
         .i2c_sda_io(i2c_sda_io),
         .i2c_scl_io(i2c_scl_io),
         .uart_tx_o(uart_line),
         .debug_leds(debug_leds),
+        .ext_dev_req_o(),
+        .ext_dev_rsp_i('{ready: 1'b1, fast: 1'b1, rdata: 32'b0}),   // unmapped
         .ext_addr_offset_i(EXT_OFFSET),
+        .ext_ram_idle_o(),
         .m_axi_i_arid(i_arid), .m_axi_i_araddr(i_araddr), .m_axi_i_arlen(i_arlen),
         .m_axi_i_arsize(i_arsize), .m_axi_i_arburst(i_arburst), .m_axi_i_arlock(),
         .m_axi_i_arcache(), .m_axi_i_arprot(), .m_axi_i_arqos(),

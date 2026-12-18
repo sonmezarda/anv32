@@ -14,6 +14,16 @@
 // device or another bus master it signals sees the data. Without
 // HAS_EXT_RAM the AXI ports stay idle and the region reads as zero.
 //
+// EXT_DEVICE_BASE (256 MiB) is a bus port, ext_dev_req_o / ext_dev_rsp_i,
+// for a device outside the SoC, such as the PS control block on the
+// PYNQ-Z2. Its read data must come a cycle after the request is taken, as
+// from a fast slave. Answering with ready = 1 and zero data leaves the
+// region unmapped.
+//
+// soft_reset_i holds the core and bus fabric in reset. The external RAM
+// caches finish pending AXI traffic before resetting. Change the address
+// offset only while soft_reset_i and ext_ram_idle_o are both high.
+//
 // anv32_soc_top wraps this for FPGA boards whose pins match its ports.
 module anv32_soc
     import anv32_bus_pkg::*;
@@ -55,6 +65,7 @@ module anv32_soc
 )(
     input  logic        clk_i,
     input  logic        rst_n_i,
+    input  logic        soft_reset_i,
     input  logic        gpio_irq_i,
     input  logic        uart_rx_i,
     inout  logic        i2c_sda_io,
@@ -62,7 +73,11 @@ module anv32_soc
     output logic        uart_tx_o,
     output logic [3:0]  debug_leds,
 
+    output bus_req_t    ext_dev_req_o,
+    input  bus_rsp_t    ext_dev_rsp_i,
+
     input  logic [31:0] ext_addr_offset_i,
+    output logic        ext_ram_idle_o,
 
     // AXI3 master of the instruction cache (reads only)
     output logic [5:0]  m_axi_i_arid,
@@ -135,12 +150,13 @@ module anv32_soc
     localparam int unsigned FAST_PERIPH = 3;
     localparam int unsigned FAST_CLINT  = 4;
     localparam int unsigned FAST_EXT    = 5;
-    localparam int unsigned FAST_N      = 6;
-    localparam logic [FAST_N-1:0][31:0] FAST_BASE =     // index 5 .. 0
-        {EXT_RAM_BASE, CLINT_BASE, MMIO_BASE, NN_BASE, BRAM_BASE, GPIO0_BASE};
+    localparam int unsigned FAST_EXTDEV = 6;
+    localparam int unsigned FAST_N      = 7;
+    localparam logic [FAST_N-1:0][31:0] FAST_BASE =     // index 6 .. 0
+        {EXT_DEVICE_BASE, EXT_RAM_BASE, CLINT_BASE, MMIO_BASE, NN_BASE, BRAM_BASE, GPIO0_BASE};
     localparam logic [FAST_N-1:0][31:0] FAST_MASK =
-        {~(EXT_RAM_SIZE - 1), ~(CLINT_SIZE - 1), ~(MMIO_SIZE - 1), ~(NN_SIZE - 1),
-         ~(BRAM_SIZE - 1), ~(MMIO_SLOT_SIZE - 1)};
+        {~(EXT_DEVICE_SIZE - 1), ~(EXT_RAM_SIZE - 1), ~(CLINT_SIZE - 1), ~(MMIO_SIZE - 1),
+         ~(NN_SIZE - 1), ~(BRAM_SIZE - 1), ~(MMIO_SLOT_SIZE - 1)};
 
     // Peripheral bus: behind a register slice, one extra cycle per access
     localparam int unsigned PERIPH_SYSCTRL = 0;
@@ -167,7 +183,7 @@ module anv32_soc
     end
     // synthesis translate_on
 
-    logic rst_i;
+    logic rst_i, por_reset;
     logic [POR_CYCLES-1:0] por_shift = '0;
     logic boot_reset;       // UART boot trigger: reset the SoC into the bootloader
     logic boot_req;         // SYSCTRL STATUS.BOOT_REQ
@@ -234,7 +250,8 @@ module anv32_soc
         end
     endgenerate
 
-    assign rst_i        = ~por_shift[POR_CYCLES-1];
+    assign por_reset    = ~por_shift[POR_CYCLES-1];
+    assign rst_i        = por_reset || soft_reset_i;
     assign debug_leds   = ~led_reg[3:0];
     assign external_irq = gpio_irq_pending || nn_accel_irq;
 
@@ -379,11 +396,16 @@ module anv32_soc
             logic [31:0] dc_wr_addr;
             logic [63:0] dc_wr_data;
             logic [7:0]  dc_wr_strb;
+            logic        ic_idle, dc_idle, cache_reset;
+
+            // Stop admitting core requests while the caches finish any AXI
+            // transfers already queued, including writes waiting for BRESP.
+            assign ext_ram_idle_o = ic_idle && dc_idle;
+            assign cache_reset    = por_reset || (soft_reset_i && ext_ram_idle_o);
 
             assign instr_ready = instr_ext ? ic_ready : 1'b1;
             assign instr_rdata = instr_ext_q ? ic_rdata : bram_instr;
 
-            // FENCE.I is not implemented, so nothing invalidates the caches yet
             anv32_icache #(
                 .SIZE_BYTES(ICACHE_SIZE),
                 .LINE_BYTES(ICACHE_LINE),
@@ -391,9 +413,10 @@ module anv32_soc
                 .SYNC_TAGS (1'b0)
             ) icache (
                 .clk_i          (clk_i),
-                .rst_i          (rst_i),
+                .rst_i          (cache_reset),
                 .invalidate_i   (1'b0),
-                .req_valid_i    (instr_req && instr_ext),
+                .idle_o         (ic_idle),
+                .req_valid_i    (instr_req && instr_ext && !soft_reset_i),
                 .req_addr_i     (instr_addr),
                 .req_ready_o    (ic_ready),
                 .rdata_o        (ic_rdata),
@@ -406,7 +429,7 @@ module anv32_soc
 
             anv32_cache_axi #(.MEM_DW(64), .BEATS(I_BEATS), .ID_W(6), .ID(6'd0), .HAS_WRITE(1'b0)) icache_axi (
                 .clk_i        (clk_i),
-                .rst_i        (rst_i),
+                .rst_i        (cache_reset),
                 .addr_offset_i(ext_addr_offset_i),
                 .rd_valid_i   (ic_rd_valid),
                 .rd_ready_o   (ic_rd_ready),
@@ -468,10 +491,11 @@ module anv32_soc
                 .WBUF_DEPTH(DCACHE_WBUF)
             ) dcache (
                 .clk_i         (clk_i),
-                .rst_i         (rst_i),
+                .rst_i         (cache_reset),
                 .invalidate_i  (1'b0),
                 .drained_o     (dcache_drained),
-                .req_valid_i   (fast_req[FAST_EXT].valid),
+                .idle_o        (dc_idle),
+                .req_valid_i   (fast_req[FAST_EXT].valid && !soft_reset_i),
                 .req_addr_i    (fast_req[FAST_EXT].addr),
                 .req_wdata_i   (fast_req[FAST_EXT].wdata),
                 .req_we_i      (fast_req[FAST_EXT].we),
@@ -493,7 +517,7 @@ module anv32_soc
 
             anv32_cache_axi #(.MEM_DW(64), .BEATS(D_BEATS), .ID_W(6), .ID(6'd1), .HAS_WRITE(1'b1)) dcache_axi (
                 .clk_i        (clk_i),
-                .rst_i        (rst_i),
+                .rst_i        (cache_reset),
                 .addr_offset_i(ext_addr_offset_i),
                 .rd_valid_i   (dc_rd_valid),
                 .rd_ready_o   (dc_rd_ready),
@@ -549,6 +573,7 @@ module anv32_soc
             assign instr_ready        = 1'b1;
             assign instr_rdata        = bram_instr;
             assign dcache_drained     = 1'b1;
+            assign ext_ram_idle_o     = 1'b1;
             assign fast_rsp[FAST_EXT] = '{ready: 1'b1, fast: 1'b1, rdata: 32'b0};   // absent: reads as zero
 
             assign m_axi_i_arid    = '0;
@@ -591,6 +616,10 @@ module anv32_soc
             assign m_axi_d_bready  = 1'b1;
         end
     endgenerate
+
+    // External device port (see the top of the file)
+    assign ext_dev_req_o          = fast_req[FAST_EXTDEV];
+    assign fast_rsp[FAST_EXTDEV]  = ext_dev_rsp_i;
 
     // CLINT: machine timer and software interrupt, wired straight to the core
     // (not through the external interrupt line).

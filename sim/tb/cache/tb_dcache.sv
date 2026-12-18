@@ -68,6 +68,7 @@ module tb_dcache_run #(
         .rst_i         (rst),
         .invalidate_i  (invalidate),
         .drained_o     (drained),
+        .idle_o        (),
         .req_valid_i   (req_valid),
         .req_addr_i    (req_addr),
         .req_wdata_i   (req_wdata),

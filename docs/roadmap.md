@@ -20,8 +20,10 @@ what comes next.
   simulation. With the instruction and data caches (`rtl/cache`) in front of
   a memory 20 cycles away, gameplay runs at about 1.6 CPI on `anv32im1` and
   1.75 on `anv32im2`, against 1.33 and 1.51 with single-cycle memory and
-  about 31 without caches. Running it on the PYNQ-Z2 needs DDR access over
-  AXI and a video output.
+  about 31 without caches. The PYNQ-Z2 logic in `fpga/pynq` (caches on the
+  Zynq's HP ports, a control block for the PS) runs it in simulation; it has
+  not been through Vivado or on the board yet, and there is no video output
+  so far.
 
 ## anv32i1 is frozen
 

@@ -145,6 +145,26 @@ def build_image(args, repo: Path, dg: Path, picolibc: Path, wad: Path, out: Path
     return out / "doom.hex"
 
 
+def build_pynq_sim(args, repo: Path, out: Path) -> Path:
+    """The PYNQ-Z2 programmable logic with its DDR and PS modelled (tb_pynq)."""
+    mdir = out / f"obj_{args.core}_pynq"
+    cmd = [
+        args.verilator, "-sv", "--binary", "--timing", "-Wall", "-Wno-fatal",
+        *run_core_tests.QUIET_WARNINGS,
+        "-O3", "--x-assign", "fast", "--x-initial", "fast", "-CFLAGS", "-O2",
+        "-Mdir", mdir, "--top-module", "tb_pynq", f"-GCORE_TYPE={run_core_tests.CORE_TYPES[args.core]}",
+        *run_core_tests.soc_sources(), "sim/tb/common/axi3_mem.sv", "fpga/pynq/anv32_ps_ctrl.sv",
+        "fpga/pynq/anv32_pynq.sv", "sim/tb/pynq/tb_pynq.sv",
+    ]
+    proc = subprocess.run([str(c) for c in cmd], cwd=repo, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if args.verbose or proc.returncode != 0:
+        print(proc.stdout)
+    if proc.returncode != 0:
+        raise SystemExit("verilator build failed")
+    return mdir / "Vtb_pynq"
+
+
 def build_sim(args, repo: Path, out: Path) -> Path:
     # One build per core and cache configuration
     cache = []
@@ -210,6 +230,9 @@ def main() -> None:
     parser.add_argument("--dcache-wbuf", type=int, default=4, help="write buffer entries")
     parser.add_argument("--wr-interval", type=int, default=1,
                         help="with the data cache: memory takes one write every N cycles")
+    parser.add_argument("--pynq", action="store_true",
+                        help="run on the PYNQ-Z2 logic (fpga/pynq) with DDR and the PS modelled; "
+                             "its caches are fixed and DDR answers after random delays")
     parser.add_argument("--png", default="", help="frame numbers to save as PNG")
     parser.add_argument("--video", type=Path, help="write the frames as .mp4 or .gif")
     parser.add_argument("--out-dir", type=Path, default=Path("build/doom"))
@@ -231,8 +254,12 @@ def main() -> None:
     picolibc = get_picolibc(third_party, args.verbose)
     wad = get_wad(args, third_party)
 
+    if args.pynq and (args.icache_size or args.dcache_size or args.imem_lat or args.dmem_lat or
+                      args.lat_from_frame or args.window or args.wr_interval != 1):
+        raise SystemExit("--pynq takes no cache, wait state or window options")
+
     hex_file = build_image(args, repo, dg, picolibc, wad, out)
-    sim = build_sim(args, repo, out)
+    sim = build_pynq_sim(args, repo, out) if args.pynq else build_sim(args, repo, out)
 
     frames = out / f"frames_{args.core}.bin"
     log = out / f"run_{args.core}.log"
@@ -248,9 +275,11 @@ def main() -> None:
                                 stderr=subprocess.STDOUT, text=True)
         for line in proc.stdout:
             f.write(line)
-            if not line.startswith("[platform] frame"):
+            if not line.startswith(("[platform] frame", "[pynq] frame")):
                 print(line, end="", flush=True)
-        proc.wait()
+        status = proc.wait()
+        if status != 0:
+            raise SystemExit(f"Doom simulation failed (exit status {status}). See {log}")
 
     conv = [sys.executable, repo / "tools/doom_frames.py", frames,
             "--out-dir", out / f"frames_{args.core}"]

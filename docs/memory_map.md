@@ -14,7 +14,7 @@ addresses assigned but no hardware behind them yet.
 | `0x1001_0000` - `0x1001_FFFF` | 64 KiB | NN accelerator aperture |
 | `0x1002_0000` - `0x1002_FFFF` | 64 KiB | Reserved: DMA / stream engine |
 | `0x1003_0000` - `0x100F_FFFF` | 832 KiB | Reserved accelerator apertures |
-| `0x2000_0000` - `0x2FFF_FFFF` | 256 MiB | Reserved external memory-mapped devices |
+| `0x2000_0000` - `0x2FFF_FFFF` | 256 MiB | External device port of `anv32_soc` (`ext_dev_*`): the PS control block on the PYNQ-Z2; reads as zero when nothing is attached |
 | `0x8000_0000` - `0x8FFF_FFFF` | 256 MiB | External RAM behind the instruction and data caches (`HAS_EXT_RAM`; reads as zero without it) |
 
 ## Low-Speed MMIO Slots
