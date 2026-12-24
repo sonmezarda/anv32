@@ -118,8 +118,8 @@ The RTL boundary and AXI protocols have been exercised in Verilator. The
 block design and address connections have also been validated in Vivado
 2026.1. The board results are below.
 Vivado 2026.1 reports negative DQS-to-clock skew warnings from TUL's A.0
-board preset. Those vendor DDR settings are preserved; DDR training and
-memory traffic still need validation on the actual board.
+board preset. Those vendor DDR settings are preserved; DDR
+works with them on the board tested.
 
 On 23 November 2026, Vivado 2026.1 completed the full build for the default
 `anv32im2` wrapper (`MUL_PIPE=0`, 8 KiB I-cache/64-byte lines, 8 KiB
@@ -145,8 +145,8 @@ hold slack **+0.036 ns**, and uses 5928 LUTs and 44.5 BRAM tiles.
 On the same day this build ran on a PYNQ-Z2, bare metal over JTAG. 8 MiB of
 random data read back from DDR unchanged, the first two Doom frames were
 byte-identical to simulation, and keys sent from the PC started and played the
-first level at 17-23 frames per second without mailbox errors. The HDMI
-picture on a monitor is not confirmed yet.
+first level at 17-23 frames per second without mailbox errors. The first level
+was then played through on an HDMI monitor.
 
 ## Play bare metal, on HDMI
 
