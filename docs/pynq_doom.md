@@ -116,7 +116,7 @@ exporting the overlay.
 
 The RTL boundary and AXI protocols have been exercised in Verilator. The
 block design and address connections have also been validated in Vivado
-2026.1. PS DDR, pins and operation have not been verified on physical hardware.
+2026.1. The board results are below.
 Vivado 2026.1 reports negative DQS-to-clock skew warnings from TUL's A.0
 board preset. Those vendor DDR settings are preserved; DDR training and
 memory traffic still need validation on the actual board.

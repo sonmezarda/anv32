@@ -328,8 +328,8 @@ the first NN accelerator, the MNIST demo, and FreeRTOS on `anv32im1`/`anv32im2` 
 simulation and on the Tang Nano 9K). An instruction cache and a write-through
 data cache for external memory work in simulation, where Doom runs through
 them. The [PYNQ host wrapper and Doom capture flow](docs/pynq_doom.md) run
-through the full SoC and AXI in simulation; the DDR path has not yet been
-tested on a board. All three cores pass riscv-tests and riscv-arch-test for the
+through the full SoC and AXI in simulation, and Doom plays on a PYNQ-Z2 from
+its DDR. All three cores pass riscv-tests and riscv-arch-test for the
 extensions they implement (RV32I/RV32IM, Zicsr and the machine-mode
 privileged suite); the only skipped tests need optional features listed under
 the limitations below. Planned next:
