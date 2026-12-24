@@ -47,13 +47,14 @@ connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_i] [get_bd_intf_pins ps/S_AXI_HP
 connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_d] [get_bd_intf_pins ps/S_AXI_HP1]
 connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_v] [get_bd_intf_pins ps/S_AXI_HP2]
 create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 reset
-set_property CONFIG.C_EXT_RESET_HIGH 0 [get_bd_cells reset]
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 locked
 set_property CONFIG.CONST_VAL 1 [get_bd_cells locked]
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 zero
 set_property CONFIG.CONST_VAL 0 [get_bd_cells zero]
-connect_bd_net [get_bd_pins locked/dout] [get_bd_pins reset/dcm_locked]
-connect_bd_net [get_bd_pins zero/dout] [get_bd_pins reset/aux_reset_in] [get_bd_pins reset/mb_debug_sys_rst]
+# ext_reset_in takes its polarity from FCLK_RESET0_N. aux_reset_in is active low
+# by default: tied to 0 it would hold the whole design in reset.
+connect_bd_net [get_bd_pins locked/dout] [get_bd_pins reset/dcm_locked] [get_bd_pins reset/aux_reset_in]
+connect_bd_net [get_bd_pins zero/dout] [get_bd_pins reset/mb_debug_sys_rst]
 connect_bd_net [get_bd_pins ps/FCLK_RESET0_N] [get_bd_pins reset/ext_reset_in]
 connect_bd_net [get_bd_pins ps/FCLK_CLK0] [get_bd_pins cpu/clk_i] \
     [get_bd_pins ps/M_AXI_GP0_ACLK] [get_bd_pins ps/S_AXI_HP0_ACLK] \
@@ -78,6 +79,9 @@ assign_bd_address -offset 0x43C00000 -range 4K \
     -target_address_space [get_bd_addr_spaces ps/Data] $ctrl_segment -force
 assign_bd_address
 validate_bd_design
+if {[get_property CONFIG.C_AUX_RESET_HIGH [get_bd_cells reset]] != 0 || [get_property CONFIG.C_EXT_RESET_HIGH [get_bd_cells reset]] != 0} {
+    error "Reset polarity differs from the connections above"
+}
 save_bd_design
 generate_target all [get_files anv32_system.bd]
 add_files [make_wrapper -files [get_files anv32_system.bd] -top]

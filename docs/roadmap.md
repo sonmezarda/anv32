@@ -23,7 +23,7 @@ what comes next.
   about 31 without caches. For the PYNQ-Z2, a PS-controlled wrapper runs it on
   the full SoC with shared AXI3 DDR models, takes key events, and draws
   the picture on HDMI; a PC loads it and sends the keys over JTAG. See
-  [pynq_doom.md](pynq_doom.md). It has not been on the board yet. A USB keyboard
+  [pynq_doom.md](pynq_doom.md). It runs on the board. A USB keyboard
   comes after that.
 
 ## anv32i1 is frozen

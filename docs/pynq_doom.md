@@ -142,6 +142,12 @@ second with the simulated DDR; the board may differ.
 With the video output added, the same build has setup slack **+2.567 ns** and
 hold slack **+0.036 ns**, and uses 5928 LUTs and 44.5 BRAM tiles.
 
+On the same day this build ran on a PYNQ-Z2, bare metal over JTAG. 8 MiB of
+random data read back from DDR unchanged, the first two Doom frames were
+byte-identical to simulation, and keys sent from the PC started and played the
+first level at 17-23 frames per second without mailbox errors. The HDMI
+picture on a monitor is not confirmed yet.
+
 ## Play bare metal, on HDMI
 
 Set the boot jumper to **JTAG** (no SD card), connect the PROG/UART USB port to
