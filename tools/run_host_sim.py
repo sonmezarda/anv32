@@ -8,13 +8,14 @@ from anv32_host import write_manifest
 
 
 def run_image(repo, image, out, core, cpu_hz, max_cycles, max_frames,
-              *, verbose=False, smoke=False, mul_pipe=False, keys=None):
+              *, verbose=False, smoke=False, mul_pipe=False, keys=None, video=False):
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     mdir = out / f"soc_{core}{'_mp' if mul_pipe else ''}"
     sources = run_core_tests.soc_sources() + [
         "rtl/soc/bus/anv32_axi_lite_slave.sv",
-        "rtl/peripherals/host/anv32_host_periph.sv", "fpga/pynq/anv32_pynq.sv",
+        "rtl/peripherals/host/anv32_host_periph.sv",
+        "rtl/peripherals/video/anv32_video_ram.sv", "rtl/peripherals/video/anv32_video.sv", "fpga/pynq/anv32_pynq.sv",
         "sim/tb/common/axi3_mem.sv", "sim/tb/soc/tb_host_soc.sv"]
     cmd = ["verilator", "-sv", "--binary", "--timing", "-Wall", "-Wno-fatal",
            *run_core_tests.QUIET_WARNINGS, "-O3", "-CFLAGS", "-O2", "-Mdir", str(mdir),
@@ -29,6 +30,8 @@ def run_image(repo, image, out, core, cpu_hz, max_cycles, max_frames,
            f"+frames={frames}", f"+max_cycles={max_cycles}", f"+max_frames={max_frames}"]
     if keys:
         cmd.append(f"+keys={Path(keys).resolve()}")
+    if video:
+        cmd.append("+video")
     if smoke:
         cmd.append("+smoke")
     with (out / f"run_soc_{core}.log").open("w") as log:
@@ -53,6 +56,9 @@ def main():
     parser.add_argument("--max-cycles", type=int, default=5_000_000)
     parser.add_argument("--max-frames", type=int, default=0)
     parser.add_argument("--mul-pipe", action="store_true")
+    parser.add_argument("--keys", type=Path, help="key script (see docs/pynq_doom.md)")
+    parser.add_argument("--video", action="store_true",
+                        help="send frames to the video output; the dump holds 640x480 RGB pictures instead")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
@@ -70,7 +76,8 @@ def main():
         if core not in run_core_tests.CORE_TYPES:
             parser.error(f"unknown core {core}")
         run_image(repo, image, out, core, args.cpu_hz, args.max_cycles, args.max_frames,
-                  verbose=args.verbose, smoke=args.image is None, mul_pipe=args.mul_pipe)
+                  verbose=args.verbose, smoke=args.image is None, mul_pipe=args.mul_pipe, keys=args.keys,
+                  video=args.video)
 
 
 if __name__ == "__main__":

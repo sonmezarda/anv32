@@ -12,6 +12,10 @@ module anv32_host_periph
     output logic host_error_o,
     input bus_req_t guest_req_i,
     output bus_rsp_t guest_rsp_o,
+    input logic video_done_i,           // the video output has copied the frame
+    output logic video_o,               // frames go to the video output
+    output logic frame_valid_o,
+    output logic [31:0] frame_addr_o, palette_addr_o,
     output logic hold_o,
     output logic [31:0] addr_offset_o
 );
@@ -59,14 +63,15 @@ module anv32_host_periph
                             (host_req_i.wdata[0] && (!configured_q || !reset_done_i || !hold_o)))
                             bad[0] = 1;
                 8'h0c: if (!hold_o || !reset_done_i || host_req_i.wdata[11:0] != 0) bad[1] = 1;
-                8'h1c: if (!frame_q || host_req_i.wdata != seq_q) bad[2] = 1;
+                8'h1c: if (!frame_q || video_o || host_req_i.wdata != seq_q) bad[2] = 1;
                 8'h24: if (core_rst_i || key_count_q == FIFO_DEPTH || host_req_i.wdata[31:9] != 0) bad[3] = 1;
                 8'h34: ; // W1C diagnostics
+                8'h38: if (!hold_o || (host_req_i.wdata & ~32'h1) != 0) bad[0] = 1;
                 default: bad[0] = 1;
             endcase
         end else begin
             case (haddr)
-                8'h00,8'h04,8'h08,8'h0c,8'h10,8'h14,8'h18,8'h20,8'h28,8'h2c,8'h30,8'h34: ;
+                8'h00,8'h04,8'h08,8'h0c,8'h10,8'h14,8'h18,8'h20,8'h28,8'h2c,8'h30,8'h34,8'h38: ;
                 default: bad[0] = 1;
             endcase
         end
@@ -77,7 +82,11 @@ module anv32_host_periph
     assign key_push = host_fire && host_write && !host_error_o && haddr == 8'h24;
     assign key_pop = guest_fire && !guest_write && gaddr == 8'h30 && key_count_q != 0;
     assign publish = guest_fire && guest_write && gaddr == 8'h24;
-    assign ack = host_fire && host_write && !host_error_o && haddr == 8'h1c;
+    assign ack = video_o ? video_done_i :
+                 host_fire && host_write && !host_error_o && haddr == 8'h1c;
+    assign frame_valid_o  = frame_q && video_o;
+    assign frame_addr_o   = frame_addr_q;
+    assign palette_addr_o = frame_palette_q;
 
     always_comb begin
         host_data = 0;
@@ -85,7 +94,7 @@ module anv32_host_periph
             8'h00: host_data = 32'h414e_5631; // ANV1
             8'h04: host_data = {31'b0, !hold_o};
             8'h08: host_data = {26'b0, |errors_q, key_count_q < FIFO_DEPTH,
-                                tx_count_q != 0, exited_q, frame_q, reset_done_i};
+                                tx_count_q != 0, exited_q, frame_q && !video_o, reset_done_i};
             8'h0c: host_data = addr_offset_o;
             8'h10: host_data = frame_addr_q;
             8'h14: host_data = frame_palette_q;
@@ -95,6 +104,7 @@ module anv32_host_periph
             8'h2c: host_data = CLK_FREQ;
             8'h30: host_data = {16'd200, 16'd320};
             8'h34: host_data = errors_q;
+            8'h38: host_data = {31'b0, video_o};
             default: ;
         endcase
         guest_data = 0;
@@ -112,13 +122,14 @@ module anv32_host_periph
     always_ff @(posedge clk_i) begin
         if (rst_i) begin
             hold_o <= 1; addr_offset_o <= 0; configured_q <= 0;
-            seq_q <= 0; errors_q <= 0;
+            seq_q <= 0; errors_q <= 0; video_o <= 0;
             host_rdata_q <= 0; guest_rdata_q <= 0;
         end else begin
             if (host_fire) host_rdata_q <= host_error_o ? 0 : host_data;
             if (guest_fire) guest_rdata_q <= guest_data;
             if (host_fire && host_write && !host_error_o) begin
                 if (haddr == 8'h04) hold_o <= !host_req_i.wdata[0];
+                if (haddr == 8'h38) video_o <= host_req_i.wdata[0];
                 if (haddr == 8'h0c) begin
                     addr_offset_o <= host_req_i.wdata; configured_q <= 1;
                 end

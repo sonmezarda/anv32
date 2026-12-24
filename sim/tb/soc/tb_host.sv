@@ -13,14 +13,16 @@ module tb_host;
     bus_rsp_t rsp_i, guest_rsp;
     logic error_i,hold_core;
     logic axi_error=0;
-    logic [31:0] offset;
+    logic [31:0] offset,frame_addr,palette_addr;
+    logic video,frame_valid,video_done=0;
     int checks=0;
     anv32_axi_lite_slave bridge (.*);
     anv32_host_periph #(.FIFO_DEPTH(4)) dut (
         .clk_i(clk_i), .rst_i(rst_i), .core_rst_i(core_rst), .reset_done_i(reset_done),
         .axi_error_i(axi_error),
         .host_req_i(req_o), .host_rsp_o(rsp_i), .host_error_o(error_i),
-        .guest_req_i(guest_req), .guest_rsp_o(guest_rsp), .hold_o(hold_core), .addr_offset_o(offset)
+        .guest_req_i(guest_req), .guest_rsp_o(guest_rsp), .video_done_i(video_done), .video_o(video), .frame_valid_o(frame_valid),
+        .frame_addr_o(frame_addr), .palette_addr_o(palette_addr), .hold_o(hold_core), .addr_offset_o(offset)
     );
     task automatic check(bit ok, string what);
         checks++;
@@ -109,6 +111,23 @@ module tb_host;
         read_host(52,data); check(data[3:0]==4'hf,"sticky diagnostics");
         write_host(52,32'h1f);
         read_host(52,data); check(data==0,"diagnostics W1C");
+        // Frames to the video output: it releases them, not the host
+        write_host(56,1,0,1);
+        check(!video,"video switch only while held");
+        write_host(52,32'h1f);
+        write_host(4,0); core_rst=1; reset_done=1;
+        write_host(56,1); check(video,"video enabled");
+        write_host(4,1); core_rst=0; reset_done=0;
+        guest(32,32'h80007000,1,ignored);
+        guest(36,32'h80008000,1,ignored);
+        check(frame_valid && frame_addr==32'h80008000 && palette_addr==32'h80007000,"frame for video");
+        read_host(8,data); check(!data[1],"no frame offered to the host");
+        read_host(24,frame_seq); write_host(28,frame_seq,0,1);
+        check(frame_valid,"host cannot release a video frame");
+        @(negedge clk_i); video_done=1;
+        @(negedge clk_i); video_done=0;
+        check(!frame_valid,"video releases the frame");
+        guest(40,0,0,data); check(data==0,"program sees the release");
         $display("PASS host: %0d checks",checks); $finish;
     end
     initial begin #100000; $fatal(1,"host test timed out"); end

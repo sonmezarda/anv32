@@ -174,7 +174,7 @@ $(FETCH_TEST_LANE_HEX) &: $(FETCH_TEST_HEX_SRC) $(HEX_SPLIT)
 #            SRC_<t>  source list
 #            HEX_<t>  hex prerequisites (lane files) needed at run time, if any
 # ---------------------------------------------------------------------------
-TESTS := de m fetch_top bus icache dcache cache_axi host
+TESTS := de m fetch_top bus icache dcache cache_axi host video
 
 TOP_de := tb_de_stage
 SRC_de := \
@@ -249,6 +249,15 @@ SRC_host := rtl/include/anv32_bus_pkg.sv \
     rtl/soc/bus/anv32_axi_lite_slave.sv \
     rtl/peripherals/host/anv32_host_periph.sv sim/tb/soc/tb_host.sv
 HEX_host :=
+
+TOP_video := tb_video
+SRC_video := \
+	rtl/peripherals/video/anv32_video_ram.sv \
+	rtl/peripherals/video/anv32_video.sv \
+	rtl/peripherals/video/anv32_tmds_encoder.sv \
+	sim/tb/common/axi3_mem.sv \
+	sim/tb/video/tb_video.sv
+HEX_video :=
 
 SRC_program_fetch := \
 	$(COMMON_PKGS) \
@@ -697,6 +706,7 @@ check: all soc-configs core-tests boot-test riscv-tests bench host-smoke host-py
 
 host-smoke:
 	$(PYTHON) tools/run_host_sim.py --cores "$(TEST_CORES)"
+	$(PYTHON) tools/run_host_sim.py --cores "$(TEST_CORES)" --video --out-dir build/host_sim_video
 
 host-python:
 	$(PYTHON) -m unittest discover -s tools/tests -v
@@ -847,6 +857,7 @@ help:
 	@echo "  make dcache          Run tb_dcache.sv (data cache, several geometries)"
 	@echo "  make cache_axi       Run tb_cache_axi.sv (both caches through the AXI3 adapter)"
 	@echo "  make host            Test AXI-Lite control, console/input FIFOs and frame mailbox"
+	@echo "  make video           Test the 640x480 video output through a TMDS decoder"
 	@echo "  make host-smoke      Run PS-controlled DDR frame capture on the SoC"
 	@echo "  make host-python     Test PS image loader and frame capture without PYNQ"
 	@echo "  make all             Run all registered tests"

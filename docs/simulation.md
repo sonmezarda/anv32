@@ -23,6 +23,7 @@ make bus          # bus decoder, bridge and register aliases
 make icache       # instruction cache, several geometries
 make dcache       # data cache, several geometries
 make cache_axi    # both caches through the AXI3 adapter
+make video        # 640x480 video output, through a TMDS decoder
 make host         # PS AXI-Lite control, FIFOs and frame ACK
 make host-smoke   # full SoC, shared AXI DDR and PS frame capture
 make host-python  # PS loader/capture tests, no PYNQ dependency

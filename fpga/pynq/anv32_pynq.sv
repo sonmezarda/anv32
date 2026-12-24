@@ -1,5 +1,5 @@
 // Board-independent PYNQ/Zynq integration boundary: one clock for the CPU,
-// AXI-Lite control and both AXI3 HP ports. External reset must release in
+// AXI-Lite control and the AXI3 HP ports, plus the pixel clock. External reset must release in
 // this clock domain. The CPU stays held until PS configures and starts it.
 module anv32_pynq #(
     parameter int unsigned CORE_TYPE = 2,
@@ -7,12 +7,17 @@ module anv32_pynq #(
     parameter int unsigned CLK_FREQ = 25_000_000
 )(
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk_i CLK" *)
-    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME clk_i, ASSOCIATED_BUSIF s_axi:m_axi_i:m_axi_d, ASSOCIATED_RESET rst_n_i" *)
+    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME clk_i, ASSOCIATED_BUSIF s_axi:m_axi_i:m_axi_v:m_axi_d, ASSOCIATED_RESET rst_n_i" *)
     input logic clk_i,
     (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst_n_i RST" *)
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME rst_n_i, POLARITY ACTIVE_LOW" *)
     input logic rst_n_i,
     output logic [3:0] debug_leds,
+    // 640x480 picture in the clock domain of pixel_i (anv32_hdmi_tx)
+    (* X_INTERFACE_IGNORE = "true" *) input logic pixel_i,
+    (* X_INTERFACE_IGNORE = "true" *) input logic pixel_reset_i,
+    output logic [23:0] rgb_o,
+    output logic de_o, hsync_o, vsync_o,
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME s_axi, PROTOCOL AXI4LITE, DATA_WIDTH 32, ADDR_WIDTH 32, READ_WRITE_MODE READ_WRITE, NUM_READ_OUTSTANDING 1, NUM_WRITE_OUTSTANDING 1" *)
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 s_axi AWADDR" *)
     input logic [31:0] s_axi_awaddr,
@@ -87,6 +92,42 @@ module anv32_pynq #(
     input  logic        m_axi_i_rvalid,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_i RREADY" *)
     output logic        m_axi_i_rready,
+    // Frames for the video output
+    (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME m_axi_v, PROTOCOL AXI3, DATA_WIDTH 64, ADDR_WIDTH 32, ID_WIDTH 6, READ_WRITE_MODE READ_ONLY, MAX_BURST_LENGTH 16, NUM_READ_OUTSTANDING 1" *)
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARID" *)
+    output logic [5:0]  m_axi_v_arid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARADDR" *)
+    output logic [31:0] m_axi_v_araddr,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARLEN" *)
+    output logic [3:0]  m_axi_v_arlen,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARSIZE" *)
+    output logic [2:0]  m_axi_v_arsize,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARBURST" *)
+    output logic [1:0]  m_axi_v_arburst,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARLOCK" *)
+    output logic [1:0]  m_axi_v_arlock,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARCACHE" *)
+    output logic [3:0]  m_axi_v_arcache,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARPROT" *)
+    output logic [2:0]  m_axi_v_arprot,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARQOS" *)
+    output logic [3:0]  m_axi_v_arqos,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARVALID" *)
+    output logic        m_axi_v_arvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v ARREADY" *)
+    input  logic        m_axi_v_arready,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RID" *)
+    input  logic [5:0]  m_axi_v_rid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RDATA" *)
+    input  logic [63:0] m_axi_v_rdata,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RRESP" *)
+    input  logic [1:0]  m_axi_v_rresp,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RLAST" *)
+    input  logic        m_axi_v_rlast,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RVALID" *)
+    input  logic        m_axi_v_rvalid,
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 m_axi_v RREADY" *)
+    output logic        m_axi_v_rready,
 
     // AXI3 master of the data cache
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME m_axi_d, PROTOCOL AXI3, DATA_WIDTH 64, ADDR_WIDTH 32, ID_WIDTH 6, READ_WRITE_MODE READ_WRITE, MAX_BURST_LENGTH 16, NUM_READ_OUTSTANDING 1, NUM_WRITE_OUTSTANDING 15" *)
@@ -173,7 +214,9 @@ module anv32_pynq #(
     logic host_error;
     bus_req_t guest_req;
     bus_rsp_t guest_rsp;
-    logic hold, reset_done;
+    logic hold, reset_done, soc_reset_done;
+    logic frame_valid, frame_done, video_busy;
+    logic [31:0] frame_addr, palette_addr;
     logic [31:0] ddr_offset;
     tri i2c_sda, i2c_scl;
     anv32_axi_lite_slave control (
@@ -205,12 +248,35 @@ module anv32_pynq #(
         .clk_i(clk_i), .rst_i(!rst_n_i),
         .core_rst_i(hold || reset_done), .reset_done_i(reset_done),
         .axi_error_i((m_axi_i_rvalid && m_axi_i_rresp[1]) ||
+                     (m_axi_v_rvalid && m_axi_v_rresp[1]) ||
                      (m_axi_d_rvalid && m_axi_d_rresp[1]) ||
                      (m_axi_d_bvalid && m_axi_d_bresp[1])),
         .host_req_i(host_req), .host_rsp_o(host_rsp), .host_error_o(host_error),
         .guest_req_i(guest_req), .guest_rsp_o(guest_rsp),
+        .video_done_i(frame_done), .video_o(), .frame_valid_o(frame_valid),
+        .frame_addr_o(frame_addr), .palette_addr_o(palette_addr),
         .hold_o(hold), .addr_offset_o(ddr_offset)
     );
+    // The PS may reuse the DDR once neither the SoC nor the video reads it
+    assign reset_done = soc_reset_done && !video_busy;
+    anv32_video video (
+        .clk_i(clk_i), .rst_i(!rst_n_i),
+        .frame_valid_i(frame_valid), .frame_addr_i(frame_addr + ddr_offset),
+        .palette_addr_i(palette_addr + ddr_offset), .frame_done_o(frame_done), .busy_o(video_busy),
+        .m_axi_araddr(m_axi_v_araddr), .m_axi_arvalid(m_axi_v_arvalid), .m_axi_arready(m_axi_v_arready),
+        .m_axi_rdata(m_axi_v_rdata), .m_axi_rlast(m_axi_v_rlast), .m_axi_rvalid(m_axi_v_rvalid),
+        .m_axi_rready(m_axi_v_rready),
+        .pix_clk_i(pixel_i), .pix_rst_i(pixel_reset_i), .pix_rgb_o(rgb_o), .pix_de_o(de_o),
+        .pix_hsync_o(hsync_o), .pix_vsync_o(vsync_o)
+    );
+    assign m_axi_v_arid    = 6'd2;
+    assign m_axi_v_arlen   = 4'd15;
+    assign m_axi_v_arsize  = 3'd3;
+    assign m_axi_v_arburst = 2'b01;
+    assign m_axi_v_arlock  = 2'b00;
+    assign m_axi_v_arcache = 4'b0011;
+    assign m_axi_v_arprot  = 3'b000;
+    assign m_axi_v_arqos   = 4'b0000;
     anv32_soc #(
         .CORE_TYPE(CORE_TYPE), .MUL_PIPE(MUL_PIPE), .CLK_FREQ(CLK_FREQ),
         .INIT_FILE(""), .HAS_EXT_RAM(1), .RESET_TO_EXT(1),
@@ -218,7 +284,7 @@ module anv32_pynq #(
     ) soc (
         .clk_i(clk_i), .rst_n_i(rst_n_i), .gpio_irq_i(1'b0), .uart_rx_i(1'b1),
         .uart_tx_o(), .i2c_sda_io(i2c_sda), .i2c_scl_io(i2c_scl), .debug_leds(debug_leds),
-        .ext_addr_offset_i(ddr_offset), .soft_reset_i(hold), .reset_done_o(reset_done),
+        .ext_addr_offset_i(ddr_offset), .soft_reset_i(hold), .reset_done_o(soc_reset_done),
         .ext_dev_req_o(guest_req), .ext_dev_rsp_i(guest_rsp),
         .m_axi_i_arid(m_axi_i_arid),
         .m_axi_i_araddr(m_axi_i_araddr),

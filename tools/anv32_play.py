@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import select
 import socket
 import sys
 import threading
@@ -204,7 +205,14 @@ setInterval(()=>{if(shown)statusLine.textContent=shown+" frames/s";shown=0;},100
 """
 
 
-def make_handler(game):
+# For a picture on HDMI: the same page as a key pad
+KEYS_PAGE = (PAGE.replace("<title>Doom on anv32</title>", "<title>Doom keys for anv32</title>")
+             .replace("</style>", " canvas{display:none} body{padding-top:15vh}</style>")
+             .replace("Connected, waiting for the first frame", "Connected. Keep this page focused and watch the HDMI screen.")
+             .replace("F or a click on the picture fires", "F fires"))
+
+
+def make_handler(game, page=PAGE):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -218,11 +226,17 @@ def make_handler(game):
 
         def do_GET(self):
             if self.path == "/":
-                self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
+                self.reply(200, page.encode(), "text/html; charset=utf-8")
             elif self.path == "/frames":
                 self.stream()
             else:
                 self.reply(404)
+
+        def closed(self):
+            """Whether the viewer has gone, even while there is no frame to send."""
+            if not select.select([self.connection], [], [], 0)[0]:
+                return False
+            return not self.connection.recv(1, socket.MSG_PEEK)
 
         def stream(self):
             # A small send buffer keeps a slow link from queueing old frames.
@@ -235,7 +249,7 @@ def make_handler(game):
             game.join_viewer()
             seen = 0
             try:
-                while not game.finished:
+                while not game.finished and not self.closed():
                     sequence, frame = game.next_frame(seen)
                     if sequence != seen:
                         self.wfile.write(frame)
@@ -267,11 +281,12 @@ def make_handler(game):
     return Handler
 
 
-def serve(game, address, port):
-    server = ThreadingHTTPServer((address, port), make_handler(game))
+def serve(game, address, port, page=PAGE):
+    server = ThreadingHTTPServer((address, port), make_handler(game, page))
     server.daemon_threads = True
     game.start()
-    print(f"Open http://<this machine>:{server.server_address[1]} in a browser; Ctrl-C stops.", flush=True)
+    name = "localhost" if address == "127.0.0.1" else "<this machine>"
+    print(f"Open http://{name}:{server.server_address[1]} in a browser; Ctrl-C stops.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

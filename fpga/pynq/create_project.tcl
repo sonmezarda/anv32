@@ -22,26 +22,30 @@ proc rtl_sources {directory} {
     }
     return $files
 }
-add_files [concat [rtl_sources $root/rtl] {fpga/pynq/anv32_pynq.sv}]
-add_files -fileset constrs_1 fpga/pynq/leds.xdc
+add_files [concat [rtl_sources $root/rtl] {fpga/pynq/anv32_pynq.sv fpga/pynq/anv32_hdmi_tx.sv}]
+add_files -fileset constrs_1 {fpga/pynq/leds.xdc fpga/pynq/hdmi.xdc}
+set_property used_in_synthesis false [get_files hdmi.xdc]
 update_compile_order -fileset sources_1
 create_bd_design anv32_system
 create_bd_cell -type ip -vlnv xilinx.com:ip:processing_system7:5.5 ps
 apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
     -config {make_external "FIXED_IO, DDR" apply_board_preset "1" Master "Disable" Slave "Disable"} [get_bd_cells ps]
 set_property -dict [list CONFIG.PCW_USE_M_AXI_GP0 {1} CONFIG.PCW_USE_S_AXI_HP0 {1} \
-    CONFIG.PCW_USE_S_AXI_HP1 {1} CONFIG.PCW_S_AXI_HP0_DATA_WIDTH {64} \
+    CONFIG.PCW_USE_S_AXI_HP1 {1} CONFIG.PCW_USE_S_AXI_HP2 {1} CONFIG.PCW_S_AXI_HP2_DATA_WIDTH {64} CONFIG.PCW_S_AXI_HP0_DATA_WIDTH {64} \
     CONFIG.PCW_S_AXI_HP1_DATA_WIDTH {64} CONFIG.PCW_EN_CLK0_PORT {1} \
     CONFIG.PCW_M_AXI_GP0_FREQMHZ $mhz \
     CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $mhz] [get_bd_cells ps]
 create_bd_cell -type module -reference anv32_pynq cpu
 set_property -dict [list CONFIG.CLK_FREQ $cpu_hz CONFIG.MUL_PIPE $mul_pipe] [get_bd_cells cpu]
+create_bd_cell -type module -reference anv32_hdmi_tx hdmi
+set_property CONFIG.CLK_MHZ $mhz [get_bd_cells hdmi]
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 control
 set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {1}] [get_bd_cells control]
 connect_bd_intf_net [get_bd_intf_pins ps/M_AXI_GP0] [get_bd_intf_pins control/S00_AXI]
 connect_bd_intf_net [get_bd_intf_pins control/M00_AXI] [get_bd_intf_pins cpu/s_axi]
 connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_i] [get_bd_intf_pins ps/S_AXI_HP0]
 connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_d] [get_bd_intf_pins ps/S_AXI_HP1]
+connect_bd_intf_net [get_bd_intf_pins cpu/m_axi_v] [get_bd_intf_pins ps/S_AXI_HP2]
 create_bd_cell -type ip -vlnv xilinx.com:ip:proc_sys_reset:5.0 reset
 set_property CONFIG.C_EXT_RESET_HIGH 0 [get_bd_cells reset]
 create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 locked
@@ -53,13 +57,21 @@ connect_bd_net [get_bd_pins zero/dout] [get_bd_pins reset/aux_reset_in] [get_bd_
 connect_bd_net [get_bd_pins ps/FCLK_RESET0_N] [get_bd_pins reset/ext_reset_in]
 connect_bd_net [get_bd_pins ps/FCLK_CLK0] [get_bd_pins cpu/clk_i] \
     [get_bd_pins ps/M_AXI_GP0_ACLK] [get_bd_pins ps/S_AXI_HP0_ACLK] \
-    [get_bd_pins ps/S_AXI_HP1_ACLK] [get_bd_pins reset/slowest_sync_clk] \
+    [get_bd_pins ps/S_AXI_HP1_ACLK] [get_bd_pins ps/S_AXI_HP2_ACLK] [get_bd_pins hdmi/clk_i] [get_bd_pins reset/slowest_sync_clk] \
     [get_bd_pins control/ACLK] [get_bd_pins control/S00_ACLK] [get_bd_pins control/M00_ACLK]
 connect_bd_net [get_bd_pins reset/interconnect_aresetn] [get_bd_pins control/ARESETN]
-connect_bd_net [get_bd_pins reset/peripheral_aresetn] [get_bd_pins cpu/rst_n_i] \
+connect_bd_net [get_bd_pins reset/peripheral_aresetn] [get_bd_pins cpu/rst_n_i] [get_bd_pins hdmi/rst_n_i] \
     [get_bd_pins control/S00_ARESETN] [get_bd_pins control/M00_ARESETN]
 make_bd_pins_external [get_bd_pins cpu/debug_leds]
 set_property name debug_leds [get_bd_ports debug_leds_0]
+foreach {from to} {hdmi/pixel_o cpu/pixel_i hdmi/pixel_reset_o cpu/pixel_reset_i cpu/rgb_o hdmi/rgb_i
+                   cpu/de_o hdmi/de_i cpu/hsync_o hdmi/hsync_i cpu/vsync_o hdmi/vsync_i} {
+    connect_bd_net [get_bd_pins $from] [get_bd_pins $to]
+}
+foreach pin {hdmi_data_p hdmi_data_n hdmi_clk_p hdmi_clk_n} {
+    make_bd_pins_external [get_bd_pins hdmi/$pin]
+    set_property name $pin [get_bd_ports ${pin}_0]
+}
 set ctrl_segment [get_bd_addr_segs -of_objects [get_bd_intf_pins cpu/s_axi]]
 if {[llength $ctrl_segment] != 1} { error "Expected one AXI-Lite register segment, got $ctrl_segment" }
 assign_bd_address -offset 0x43C00000 -range 4K \

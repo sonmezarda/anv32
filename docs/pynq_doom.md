@@ -1,12 +1,14 @@
 # Doom on the PYNQ-Z2: host-controlled SoC
 
 The first target is a Doom demo running on anv32 with its code, WAD, heap
-and framebuffer in PS DDR. PS loads the program, copies completed frames out
-of DDR and passes key events in, so the game is played from a browser on a PC.
-HDMI and a USB keyboard on the board follow that milestone.
+and framebuffer in PS DDR. The picture comes out of HDMI OUT, drawn by the FPGA. The
+ARM cores run no software: a PC loads the program over JTAG and sends the keys
+the same way. A USB keyboard on the board follows that milestone. Running the
+loader under PYNQ Linux instead is possible too, but optional.
 
 The hardware boundary is `fpga/pynq/anv32_pynq.sv`: the real `anv32_soc`,
-8 KiB instruction and data caches, two 64-bit AXI3 masters for HP0/HP1, and
+8 KiB instruction and data caches, 64-bit AXI3 masters on HP0/HP1 for them and
+on HP2 for the video output, and
 a 32-bit AXI-Lite control slave for PS GP0. Everything uses one FCLK.
 The mailbox (`rtl/peripherals/host/anv32_host_periph.sv`) sits outside the SoC
 on its external device port (`ext_dev_*`). It holds the CPU at power-on
@@ -137,7 +139,37 @@ play on. In simulation at that clock, a key script opened the menu, started
 the first level, walked and fired. The level ran at about 16-19 frames per
 second with the simulated DDR; the board may differ.
 
-## Play from a PC
+With the video output added, the same build has setup slack **+2.567 ns** and
+hold slack **+0.036 ns**, and uses 5928 LUTs and 44.5 BRAM tiles.
+
+## Play bare metal, on HDMI
+
+Set the boot jumper to **JTAG** (no SD card), connect the PROG/UART USB port to
+the PC and a monitor to **HDMI OUT**, and switch the board on. Then, with the
+output directory of `build_pynq.py` and an image built for the same clock:
+
+```sh
+python3 tools/anv32_jtag.py build/doom_50/doom.json --build build/pynq_hdmi_50
+```
+
+This starts `xsdb` (part of Vivado; under WSL the Windows one is found), sets up
+the PS clocks and DDR, programs the FPGA, loads Doom and starts it. The keys are
+pressed on the PC, in the page it serves at `http://localhost:8000`: arrows or
+WASD move, F fires, Space opens doors, Shift runs, 1-7 pick a weapon, Esc opens
+the menu. Ctrl-C stops the core and lets its DDR accesses finish.
+
+`--capture 2 --output frames.bin` takes frames over JTAG instead, for
+`tools/doom_frames.py`, to check DDR and the core without a monitor.
+
+`anv32_video` copies each published frame and its palette from DDR into a
+back buffer in block RAM and then releases it, so the ACK needs no software.
+It shows the buffer from the next vertical blank on, as 640x480 at 59.5 Hz with
+the pixels stretched to 4:3. `make video` checks whole pictures through a TMDS
+decoder, and `make host-smoke` compares the picture with DDR on the full SoC.
+The clock and serialiser primitives in `fpga/pynq/anv32_hdmi_tx.sv` are only
+used in the FPGA build and are not simulated.
+
+## Play from a browser, with PYNQ Linux
 
 The board runs PYNQ Linux and shares a network with the PC. Copy
 `tools/anv32_host.py`, `tools/anv32_play.py`, the bitstream with its `.hwh`,
@@ -201,18 +233,7 @@ PS writes into cached guest memory.
 
 `Host(mmio, buffer)` in `tools/anv32_host.py` also exposes `console()`,
 `frame()` and `send_key(doom_key_code, pressed)`. Physical keyboard mapping,
-live HDMI presentation and sound are not part of this capture flow.
-
-## Load over JTAG
-
-Without PYNQ Linux, `fpga/pynq/run_doom.tcl` loads the program and saves
-frames through the same mailbox. It is too slow to play with, and has not been
-run on a board yet:
-
-```sh
-xsdb fpga/pynq/run_doom.tcl build/pynq_build/anv32.bit build/pynq_build/anv32.xsa \
-    build/doom_host/doom.bin frames.bin 10
-```
+and sound are not part of this capture flow.
 
 ## Host registers (AXI-Lite)
 
@@ -235,6 +256,7 @@ accesses return SLVERR and set a diagnostic bit. Registers have no aliases.
 | `0x2C` | CPU_HZ, RO | Actual configured clock frequency |
 | `0x30` | FRAME_SHAPE, RO | height in bits 31:16, width in bits 15:0; 320x200 |
 | `0x34` | ERRORS, RW1C | bit 0 bad access/start, 1 unsafe offset, 2 stale ACK, 3 key overflow/held, 4 AXI read/write error |
+| `0x38` | VIDEO, RW | bit 0 sends frames to the video output, which releases them; FRAME_READY then stays 0 and FRAME_ACK is an error. Writable only while held |
 
 RUN requires a configured DDR_OFFSET and a completed hold/reset. Console
 and key FIFOs have 64 entries. CPU console writes stall when full. Host

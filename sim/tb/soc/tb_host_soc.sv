@@ -9,6 +9,10 @@ module tb_host_soc #(
 );
     logic clk_i=0, rst_n_i=0;
     always #5 clk_i=~clk_i;
+    // Pixel clock at half the core clock, as at 50 MHz, but not in phase
+    logic pixel=0, de, vsync;
+    logic [23:0] rgb;
+    always #10.03 pixel=~pixel;
     logic [3:0] debug_leds;
     logic [31:0] s_axi_awaddr;
     logic [2:0] s_axi_awprot;
@@ -46,6 +50,23 @@ module tb_host_soc #(
     logic        m_axi_i_rlast;
     logic        m_axi_i_rvalid;
     logic        m_axi_i_rready;
+    logic [5:0]  m_axi_v_arid;
+    logic [31:0] m_axi_v_araddr;
+    logic [3:0]  m_axi_v_arlen;
+    logic [2:0]  m_axi_v_arsize;
+    logic [1:0]  m_axi_v_arburst;
+    logic [1:0]  m_axi_v_arlock;
+    logic [3:0]  m_axi_v_arcache;
+    logic [2:0]  m_axi_v_arprot;
+    logic [3:0]  m_axi_v_arqos;
+    logic        m_axi_v_arvalid;
+    logic        m_axi_v_arready;
+    logic [5:0]  m_axi_v_rid;
+    logic [63:0] m_axi_v_rdata;
+    logic [1:0]  m_axi_v_rresp;
+    logic        m_axi_v_rlast;
+    logic        m_axi_v_rvalid;
+    logic        m_axi_v_rready;
     // AXI3 master of the data cache
     logic [5:0]  m_axi_d_arid;
     logic [31:0] m_axi_d_araddr;
@@ -86,7 +107,7 @@ module tb_host_soc #(
     logic        m_axi_d_bvalid;
     logic        m_axi_d_bready;
 
-    int unsigned i_errors,d_errors,pending_writes;
+    int unsigned i_errors,d_errors,v_errors,pending_writes;
     int checks=0,frame_count=0,frames_fd=0;
     bit smoke;
     localparam logic [31:0] PHYSICAL_BASE=32'h10000000;
@@ -94,6 +115,7 @@ module tb_host_soc #(
     localparam int RAM_BYTES=32*1024*1024;
     anv32_pynq #(.CORE_TYPE(CORE_TYPE),.MUL_PIPE(MUL_PIPE),.CLK_FREQ(CLK_FREQ)) dut (
         .clk_i(clk_i), .rst_n_i(rst_n_i), .debug_leds(debug_leds),
+        .pixel_i(pixel), .pixel_reset_i(!rst_n_i), .rgb_o(rgb), .de_o(de), .hsync_o(), .vsync_o(vsync),
         .s_axi_awaddr(s_axi_awaddr),
         .s_axi_awprot(s_axi_awprot),
         .s_axi_awvalid(s_axi_awvalid),
@@ -130,6 +152,23 @@ module tb_host_soc #(
         .m_axi_i_rlast(m_axi_i_rlast),
         .m_axi_i_rvalid(m_axi_i_rvalid),
         .m_axi_i_rready(m_axi_i_rready),
+        .m_axi_v_arid(m_axi_v_arid),
+        .m_axi_v_araddr(m_axi_v_araddr),
+        .m_axi_v_arlen(m_axi_v_arlen),
+        .m_axi_v_arsize(m_axi_v_arsize),
+        .m_axi_v_arburst(m_axi_v_arburst),
+        .m_axi_v_arlock(m_axi_v_arlock),
+        .m_axi_v_arcache(m_axi_v_arcache),
+        .m_axi_v_arprot(m_axi_v_arprot),
+        .m_axi_v_arqos(m_axi_v_arqos),
+        .m_axi_v_arvalid(m_axi_v_arvalid),
+        .m_axi_v_arready(m_axi_v_arready),
+        .m_axi_v_rid(m_axi_v_rid),
+        .m_axi_v_rdata(m_axi_v_rdata),
+        .m_axi_v_rresp(m_axi_v_rresp),
+        .m_axi_v_rlast(m_axi_v_rlast),
+        .m_axi_v_rvalid(m_axi_v_rvalid),
+        .m_axi_v_rready(m_axi_v_rready),
         .m_axi_d_arid(m_axi_d_arid),
         .m_axi_d_araddr(m_axi_d_araddr),
         .m_axi_d_arlen(m_axi_d_arlen),
@@ -204,6 +243,41 @@ module tb_host_soc #(
         .poke_valid(1'b0),.poke_addr(32'b0),.poke_data(32'b0),
         .errors(i_errors),.pending_writes()
     );
+    axi3_mem #(.SHARED(1),.NAME("HP_v")) vmem (
+        .clk(clk_i),.rst(!rst_n_i),
+        .s_axi_arid(m_axi_v_arid),
+        .s_axi_araddr(m_axi_v_araddr),
+        .s_axi_arlen(m_axi_v_arlen),
+        .s_axi_arsize(m_axi_v_arsize),
+        .s_axi_arburst(m_axi_v_arburst),
+        .s_axi_arvalid(m_axi_v_arvalid),
+        .s_axi_arready(m_axi_v_arready),
+        .s_axi_rid(m_axi_v_rid),
+        .s_axi_rdata(m_axi_v_rdata),
+        .s_axi_rresp(m_axi_v_rresp),
+        .s_axi_rlast(m_axi_v_rlast),
+        .s_axi_rvalid(m_axi_v_rvalid),
+        .s_axi_rready(m_axi_v_rready),
+        .s_axi_awid(6'b0),
+        .s_axi_awaddr(32'b0),
+        .s_axi_awlen(4'b0),
+        .s_axi_awsize(3'd3),
+        .s_axi_awburst(2'b01),
+        .s_axi_awvalid(1'b0),
+        .s_axi_awready(),
+        .s_axi_wid(6'b0),
+        .s_axi_wdata(64'b0),
+        .s_axi_wstrb(8'b0),
+        .s_axi_wlast(1'b1),
+        .s_axi_wvalid(1'b0),
+        .s_axi_wready(),
+        .s_axi_bid(),
+        .s_axi_bresp(),
+        .s_axi_bvalid(),
+        .s_axi_bready(1'b1),
+        .poke_valid(1'b0),.poke_addr(32'b0),.poke_data(32'b0),
+        .errors(v_errors),.pending_writes()
+    );
     axi3_mem #(.SHARED(1),.NAME("HP_d")) dmem (
         .clk(clk_i),.rst(!rst_n_i),
         .s_axi_arid(m_axi_d_arid),
@@ -254,6 +328,38 @@ module tb_host_soc #(
         return word_value[physical[1:0]*8 +: 8];
     endfunction
 
+    // +video: frames go to the video output, and what it shows is captured.
+    // One half of screen holds the last whole 640x480 picture (at screen_base),
+    // the other the one being drawn.
+    bit video;
+    logic [23:0] screen[2*640*480];
+    int screen_base=0,beam=0,pictures=0;
+    bit vsync_q=1;
+    always @(posedge pixel) if (video) begin
+        if (de) begin
+            if (beam<640*480) screen[640*480-screen_base+beam]<=rgb;
+            beam<=beam+1;
+        end
+        vsync_q<=vsync;
+        if (vsync_q && !vsync) begin
+            if (beam==640*480) begin screen_base<=640*480-screen_base; pictures<=pictures+1; end
+            beam<=0;
+        end
+    end
+    task automatic check_screen(logic [31:0] palette,logic [31:0] frame_addr);
+        for (int y=0;y<480;y++) for (int x=0;x<640;x++) begin
+            logic [31:0] entry;
+            entry=palette+32'(ram_byte(frame_addr+32'((y*5/12)*320+x/2)))*4;
+            check(screen[screen_base+y*640+x]=={ram_byte(entry+2),ram_byte(entry+1),ram_byte(entry)},"picture differs from the frame in DDR");
+        end
+    endtask
+    task automatic capture_screen();
+        int shown=pictures;
+        while (pictures<shown+3) @(negedge clk_i);  // past the buffer switch
+        for (int i=0;i<640*480;i++)
+            if (frames_fd!=0) $fwrite(frames_fd,"%c%c%c",screen[screen_base+i][23:16],screen[screen_base+i][15:8],screen[screen_base+i][7:0]);
+    endtask
+
     // +keys=<file>: lines of "<frame> <Doom key code> <1 down, 0 up>", in frame
     // order. Each is sent once that many frames have been captured.
     int keys_fd=0,key_frame=0,key_code=0,key_down=0;
@@ -297,6 +403,7 @@ module tb_host_soc #(
         s_axi_wdata=0;s_axi_wstrb=0;s_axi_wvalid=0;s_axi_bready=0;
         s_axi_araddr=0;s_axi_arprot=0;s_axi_arvalid=0;s_axi_rready=0;
         smoke=$test$plusargs("smoke");
+        video=$test$plusargs("video");
         if (!$value$plusargs("prog=%s",prog)) $fatal(1,"missing +prog");
         if (!$value$plusargs("max_cycles=%d",max_cycles)) max_cycles=500000000;
         if (!$value$plusargs("max_frames=%d",max_frames)) max_frames=1;
@@ -326,11 +433,12 @@ module tb_host_soc #(
         do read_host(8,status); while(!status[0]);
         check(!dut.soc.instr_req,"CPU fetched before PS start");
         write_host(12,PHYSICAL_BASE-GUEST_BASE,1);
+        if (video) write_host(56,1);
         write_host(4,1);
         if (smoke) write_host(36,32'h11b,1); // ESC press, through host FIFO
         start_cycle=dmem.cycle;
         while(dmem.cycle-start_cycle<max_cycles) begin
-            check(i_errors==0 && d_errors==0,"AXI protocol violation");
+            check(i_errors==0 && d_errors==0 && v_errors==0,"AXI protocol violation");
             read_host(32,value);
             if(value[31]) $write("%c",value[7:0]);
             read_host(8,status);
@@ -345,9 +453,23 @@ module tb_host_soc #(
                 write_host(28,frame_seq);
                 if(max_frames!=0 && frame_count>=max_frames) break;
             end
+            if(video) begin
+                read_host(24,frame_seq);
+                if(frame_count!=int'(frame_seq)) begin
+                    frame_count=int'(frame_seq);
+                    $display("[host] frame %0d, cycle %0d",frame_count,dmem.cycle);
+                    send_keys();
+                end
+                if(max_frames!=0 && frame_count>=max_frames) begin capture_screen(); break; end
+            end
             if(status[2]) begin
                 read_host(40,value); check(value==0,"guest failed");
                 if(smoke) check(frame_count==1,"smoke program did not publish exactly one frame");
+                if(video) begin
+                    capture_screen();
+                    read_host(16,frame_addr); read_host(20,palette);
+                    check_screen(palette,frame_addr);
+                end
                 break;
             end
             repeat(64) @(negedge clk_i);

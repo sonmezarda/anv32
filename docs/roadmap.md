@@ -21,9 +21,10 @@ what comes next.
   a memory 20 cycles away, gameplay runs at about 1.6 CPI on `anv32im1` and
   1.75 on `anv32im2`, against 1.33 and 1.51 with single-cycle memory and
   about 31 without caches. For the PYNQ-Z2, a PS-controlled wrapper runs it on
-  the full SoC with shared AXI3 DDR models, takes key events, and has a
-  loader that shows the game in a browser; see [pynq_doom.md](pynq_doom.md).
-  It has not been on the board yet. HDMI and a USB keyboard come after that.
+  the full SoC with shared AXI3 DDR models, takes key events, and draws
+  the picture on HDMI; a PC loads it and sends the keys over JTAG. See
+  [pynq_doom.md](pynq_doom.md). It has not been on the board yet. A USB keyboard
+  comes after that.
 
 ## anv32i1 is frozen
 
