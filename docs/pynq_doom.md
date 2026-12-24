@@ -145,7 +145,8 @@ hold slack **+0.036 ns**, and uses 5928 LUTs and 44.5 BRAM tiles.
 ## Play bare metal, on HDMI
 
 Set the boot jumper to **JTAG** (no SD card), connect the PROG/UART USB port to
-the PC and a monitor to **HDMI OUT**, and switch the board on. Then, with the
+the PC and a monitor to **HDMI OUT**, and switch the board on. The jumper is only
+read at power-on, so switch the board off and on after moving it. Then, with the
 output directory of `build_pynq.py` and an image built for the same clock:
 
 ```sh

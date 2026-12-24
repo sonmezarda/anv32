@@ -20,7 +20,11 @@ SERVER = Path(__file__).resolve().parents[2] / "fpga/pynq/jtag_server.tcl"
 MODEL = r"""
 array set mem {%d %d %d 50000000 %d 1}
 proc connect {} {puts "tcfchan#0"}
-proc targets args {if {[info exists ::env(NO_BOARD)]} {error "no targets found"}}
+proc targets args {
+    if {[llength $args] == 0} {return $::board}
+    if {$::board ne "APU xc7z020"} {error "no targets found"}
+}
+set board "APU xc7z020"
 proc rst args {}; proc fpga args {puts "100%%  4MB"}; proc stop {} {error "Already stopped"}
 proc configparams args {}
 proc mrd {args} {
@@ -81,6 +85,14 @@ class JtagTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.load(host)
         self.assertEqual((self.dir / "trace").read_text(), "")
+
+    def test_connection_errors_tell_missing_from_stuck(self):
+        model = self.dir / "model.tcl"
+        good = model.read_text()
+        for board, message in (("", "no Zynq on JTAG"), ("DAP xc7z020", "jumper is only read at power-on")):
+            model.write_text(good.replace('set board "APU xc7z020"', f'set board "{board}"'))
+            with self.assertRaisesRegex(RuntimeError, message):
+                self.host()
 
     def test_capture(self):
         host = self.host()

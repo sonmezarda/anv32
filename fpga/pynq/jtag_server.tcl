@@ -19,15 +19,24 @@ proc answer {status text} {
     flush stdout
 }
 
+set stuck "the board is connected, but its ARM debug port does not answer. The boot\
+    jumper is only read at power-on: with it on JTAG, switch the board off, wait\
+    a few seconds and switch it on again"
+
 if {[catch {
     lassign $argv bitstream ps7_init
     connect
     # The cable takes a moment to show up; each try also waits a few seconds itself
     for {set try 0} {[catch {targets -set -nocase -filter {name =~ "APU*"}}]} {incr try} {
-        if {$try == 3} { error "no Zynq on JTAG: check power, the USB cable, and that Vivado's hardware manager is closed" }
+        if {$try == 3} {
+            if {[string match *xc7z* [targets]]} { error $stuck }
+            error "no Zynq on JTAG: check power, the USB cable, and that Vivado's hardware manager is closed"
+        }
+        # A debug port left in an error state hides the APU until it is reset
+        catch {targets -set -nocase -filter {name =~ "DAP*"} -timeout 1; rst -dap}
         after 250
     }
-    rst -system
+    if {[catch {rst -system} message]} { error "$stuck ($message)" }
     after 1000
     fpga -file $bitstream
     source $ps7_init
