@@ -1,6 +1,6 @@
 // FPGA top for boards whose pins match these ports (the Tang Nano 9K build):
-// anv32_soc with the same parameters and without external RAM, so the AXI
-// ports of anv32_soc stay inside. See anv32_soc for what each parameter does.
+// anv32_soc with the same parameters, without external RAM and with nothing
+// on the external device port, so the bus ports of anv32_soc stay inside. See anv32_soc for what each parameter does.
 module anv32_soc_top #(
     parameter int unsigned CORE_TYPE   = 2,           // 0 = i1, 1 = im1, 2 = im2
     parameter bit          MUL_PIPE    = 1'b0,        // im2: two-cycle registered multiply
@@ -60,9 +60,10 @@ module anv32_soc_top #(
         .uart_tx_o        (uart_tx_o),
         .debug_leds       (debug_leds),
         .ext_addr_offset_i(32'b0),
-        .host_req_i       ('0),
-        .host_rsp_o       (),
-        .host_error_o     (),
+        .soft_reset_i     (1'b0),
+        .reset_done_o     (),
+        .ext_dev_req_o    (),
+        .ext_dev_rsp_i    ('{ready: 1'b1, fast: 1'b1, rdata: 32'b0}),   // unmapped
         .m_axi_i_arid     (),
         .m_axi_i_araddr   (),
         .m_axi_i_arlen    (),

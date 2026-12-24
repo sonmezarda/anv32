@@ -254,6 +254,24 @@ module tb_host_soc #(
         return word_value[physical[1:0]*8 +: 8];
     endfunction
 
+    // +keys=<file>: lines of "<frame> <Doom key code> <1 down, 0 up>", in frame
+    // order. Each is sent once that many frames have been captured.
+    int keys_fd=0,key_frame=0,key_code=0,key_down=0;
+    bit key_ready=0;
+    task automatic next_key();
+        key_ready = $fscanf(keys_fd,"%d %d %d",key_frame,key_code,key_down)==3;
+        if (!key_ready && !$feof(keys_fd)) $fatal(1,"invalid key script");
+    endtask
+    task automatic send_keys();
+        logic [31:0] key_status;
+        while (key_ready && key_frame<=frame_count) begin
+            read_host(8,key_status);
+            check(key_status[4],"key FIFO full");
+            write_host(36,{23'b0,key_down!=0,8'(key_code)});
+            next_key();
+        end
+    endtask
+
     task automatic capture_frame(logic [31:0] palette,logic [31:0] frame_addr);
         check(pending_writes==0,"frame published before DDR stores completed");
         check(palette>=GUEST_BASE && palette<=GUEST_BASE+RAM_BYTES-1024,"palette bounds");
@@ -267,11 +285,11 @@ module tb_host_soc #(
         end
         if (frames_fd!=0) $fflush(frames_fd);
         frame_count++;
-        $display("[host] frame %0d captured",frame_count);
+        $display("[host] frame %0d captured, cycle %0d",frame_count,dmem.cycle);
     endtask
 
     initial begin
-        string prog,frames_path;
+        string prog,frames_path,keys_path;
         int fd,matched,words=0,max_frames;
         logic [31:0] word_value,value,status,frame_addr,palette,frame_seq;
         longint unsigned max_cycles,start_cycle;
@@ -285,6 +303,11 @@ module tb_host_soc #(
         if ($value$plusargs("frames=%s",frames_path)) begin
             frames_fd=$fopen(frames_path,"wb");
             if (!frames_fd) $fatal(1,"cannot open frame output");
+        end
+        if ($value$plusargs("keys=%s",keys_path)) begin
+            keys_fd=$fopen(keys_path,"r");
+            if (!keys_fd) $fatal(1,"cannot open key script");
+            next_key();
         end
         fd=$fopen(prog,"r");
         if (!fd) $fatal(1,"cannot open program image");
@@ -315,6 +338,7 @@ module tb_host_soc #(
             if(status[1]) begin
                 read_host(16,frame_addr); read_host(20,palette); read_host(24,frame_seq);
                 capture_frame(palette,frame_addr);
+                send_keys();
                 // Delayed consumer: the guest must keep its buffers stable.
                 repeat(64) @(negedge clk_i);
                 read_host(24,value); check(value==frame_seq,"frame changed before ACK");

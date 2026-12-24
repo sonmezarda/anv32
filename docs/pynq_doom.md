@@ -1,14 +1,16 @@
 # Doom on the PYNQ-Z2: host-controlled SoC
 
 The first target is a Doom demo running on anv32 with its code, WAD, heap
-and framebuffer in PS DDR. PS loads the program and copies completed frames
-out of DDR. HDMI and physical keyboard integration follow that milestone.
+and framebuffer in PS DDR. PS loads the program, copies completed frames out
+of DDR and passes key events in, so the game is played from a browser on a PC.
+HDMI and a USB keyboard on the board follow that milestone.
 
 The hardware boundary is `fpga/pynq/anv32_pynq.sv`: the real `anv32_soc`,
 8 KiB instruction and data caches, two 64-bit AXI3 masters for HP0/HP1, and
-a 32-bit AXI-Lite control slave for PS GP0. Everything uses one 25 MHz FCLK.
-`HAS_HOST=1` selects this mailbox and holds the CPU at power-on; it requires
-`HAS_EXT_RAM=1`, `RESET_TO_EXT=1` and `HAS_BOOTLOADER=0`.
+a 32-bit AXI-Lite control slave for PS GP0. Everything uses one FCLK.
+The mailbox (`rtl/peripherals/host/anv32_host_periph.sv`) sits outside the SoC
+on its external device port (`ext_dev_*`). It holds the CPU at power-on
+through `soft_reset_i`, and `reset_done_o` tells it when AXI has drained.
 
 ## Run without a board
 
@@ -41,6 +43,23 @@ build/doom-venv/bin/python tools/run_doom_sim.py --platform host \
 
 The build fetches pinned doomgeneric, picolibc and the shareware WAD as
 described in [simulation.md](simulation.md#doom-on-the-simulation-platform).
+`--keys <file>` replays a key script through the input FIFO. Each line is
+`<frame> <Doom key code> <1 down, 0 up>`. This one goes from the title screen
+into the first level and walks forward:
+
+```text
+2 27 1
+2 27 0
+4 13 1
+4 13 0
+6 13 1
+6 13 0
+8 13 1
+8 13 0
+40 173 1
+55 173 0
+```
+
 `--build-only` emits `doom.elf`, `doom.bin`, `doom.hex` and `doom.json`
 without invoking Verilator. The manifest records platform, CPU frequency,
 32 MiB memory layout, frame format and the binary's SHA-256. The WAD stays
@@ -80,11 +99,16 @@ extracts to `pynq-z2/A.0/`. The downloaded archive's SHA-256 is
 Point `--board-repo` at the parent of `pynq-z2`. The third raw Tcl argument
 provides the same local board-repository option.
 
+`--mhz 25|40|50` sets the clock and `--mul-pipe` the registered multiplier.
+Build the Doom image with the same clock (`--cpu-hz`); the loader refuses a
+mismatch.
+
 Use a fresh output directory. The script connects I-cache to HP0, D-cache
 to HP1 and PS GP0 to the control slave through an AXI interconnect. FCLK0
 clocks all interfaces; Processor System Reset synchronises reset release.
 It maps host registers at `0x43C00000` (4 KiB) and emits matching `anv32.bit`
-and `anv32.hwh` files when implementation succeeds. It writes timing and
+and `anv32.hwh` files, and `anv32.xsa` for JTAG loading, when implementation
+succeeds. It writes timing and
 utilisation reports and requires non-negative setup and hold slack before
 exporting the overlay.
 
@@ -106,6 +130,32 @@ The full SoC simulation captured two consecutive Doom title frames in
 384,300,012 cycles, including the first-frame startup. Frame snapshots and
 PNGs are under `build/doom_host/`. These are simulation and implementation
 results, not measured board performance.
+
+On 24 December 2026, `--mhz 50 --mul-pipe` also met timing: setup slack
+**+2.564 ns**, hold slack **+0.028 ns**, 5513 LUTs. This is the build to
+play on. In simulation at that clock, a key script opened the menu, started
+the first level, walked and fired. The level ran at about 16-19 frames per
+second with the simulated DDR; the board may differ.
+
+## Play from a PC
+
+The board runs PYNQ Linux and shares a network with the PC. Copy
+`tools/anv32_host.py`, `tools/anv32_play.py`, the bitstream with its `.hwh`,
+and `doom.bin` with `doom.json` into one directory on the board, then:
+
+```sh
+sudo -E python3 anv32_play.py doom.json --bitstream anv32.bit
+```
+
+Open `http://<board address>:8000` on the PC. The page shows the frames and
+sends keys to the mailbox: arrows or WASD move, F or a click on the picture
+fires, Space opens doors, Shift runs, 1-7 pick a weapon, Esc opens the menu.
+The on-screen buttons do the same with a mouse or a touch screen. Keys are
+released when the page loses focus or the connection drops. There is no
+password, so use it on a trusted network only. There is no sound.
+
+`python3 tools/anv32_play.py --replay build/doom_host/frames_anv32im2.bin`
+shows a recorded dump instead, to try the page without a board.
 
 ## Load and capture on PYNQ
 
@@ -152,6 +202,17 @@ PS writes into cached guest memory.
 `Host(mmio, buffer)` in `tools/anv32_host.py` also exposes `console()`,
 `frame()` and `send_key(doom_key_code, pressed)`. Physical keyboard mapping,
 live HDMI presentation and sound are not part of this capture flow.
+
+## Load over JTAG
+
+Without PYNQ Linux, `fpga/pynq/run_doom.tcl` loads the program and saves
+frames through the same mailbox. It is too slow to play with, and has not been
+run on a board yet:
+
+```sh
+xsdb fpga/pynq/run_doom.tcl build/pynq_build/anv32.bit build/pynq_build/anv32.xsa \
+    build/doom_host/doom.bin frames.bin 10
+```
 
 ## Host registers (AXI-Lite)
 

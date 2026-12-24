@@ -425,7 +425,10 @@ module tb_platform #(
         if (!$value$plusargs("prog=%s", prog)) $fatal(1, "missing +prog=<word hex file>");
         $readmemh(prog, ram);
         if (!$value$plusargs("max_cycles=%d", max_cycles)) max_cycles = 2_000_000_000;
-        if ($value$plusargs("frames=%s", frames_file)) frames_fd = $fopen(frames_file, "wb");
+        if ($value$plusargs("frames=%s", frames_file)) begin
+            frames_fd = $fopen(frames_file, "wb");
+            if (frames_fd == 0) $fatal(1, "[platform] cannot open frame dump %s", frames_file);
+        end
 
         repeat (3) @(posedge clk);
         rst = 1'b0;
@@ -463,7 +466,9 @@ module tb_platform #(
         else if (max_frames != 0 && frame_count >= max_frames)
             $display("[platform] stopped after %0d frames, %0d cycles", frame_count, cycle);
         else if (!done)
-            $display("[platform] timeout after %0d cycles", cycle);
+            $fatal(1, "[platform] timeout after %0d cycles", cycle);
+        else if (exit_code != 0)
+            $fatal(1, "[platform] exit code %0d after %0d cycles", $signed(exit_code), cycle);
         else
             $display("[platform] exit code %0d after %0d cycles, %0d frames",
                      $signed(exit_code), cycle, frame_count);

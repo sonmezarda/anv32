@@ -1,4 +1,4 @@
-# vivado -mode batch -source fpga/pynq/create_project.tcl -tclargs build/pynq [build]
+# vivado -mode batch -source fpga/pynq/create_project.tcl -tclargs build/pynq [build|project] [board repo] [MHz] [MUL_PIPE]
 # Needs the TUL PYNQ-Z2 board files installed in Vivado. Board preset supplies
 # DDR/MIO settings; no hand-written DDR timing values are assumed here.
 set root [file normalize [file join [file dirname [info script]] ../..]]
@@ -7,6 +7,9 @@ set out [file normalize [expr {[llength $argv] ? [lindex $argv 0] : "build/pynq"
 if {[llength $argv] > 2 && [lindex $argv 2] ne ""} {
     set_param board.repoPaths [concat [get_param board.repoPaths] [list [file normalize [lindex $argv 2]]]]
 }
+set mhz      [expr {[llength $argv] > 3 ? [lindex $argv 3] : 25}]
+set mul_pipe [expr {[llength $argv] > 4 ? [lindex $argv 4] : 0}]
+set cpu_hz   [expr {$mhz * 1000000}]
 if {[file exists $out/anv32.xpr]} { error "Project already exists: $out/anv32.xpr" }
 set boards [get_board_parts -quiet *pynq-z2*]
 if {![llength $boards]} { error "Install the TUL PYNQ-Z2 Vivado board files first (see docs/pynq_doom.md)." }
@@ -29,10 +32,10 @@ apply_bd_automation -rule xilinx.com:bd_rule:processing_system7 \
 set_property -dict [list CONFIG.PCW_USE_M_AXI_GP0 {1} CONFIG.PCW_USE_S_AXI_HP0 {1} \
     CONFIG.PCW_USE_S_AXI_HP1 {1} CONFIG.PCW_S_AXI_HP0_DATA_WIDTH {64} \
     CONFIG.PCW_S_AXI_HP1_DATA_WIDTH {64} CONFIG.PCW_EN_CLK0_PORT {1} \
-    CONFIG.PCW_M_AXI_GP0_FREQMHZ {25} \
-    CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ {25.000000}] [get_bd_cells ps]
+    CONFIG.PCW_M_AXI_GP0_FREQMHZ $mhz \
+    CONFIG.PCW_FPGA0_PERIPHERAL_FREQMHZ $mhz] [get_bd_cells ps]
 create_bd_cell -type module -reference anv32_pynq cpu
-set_property CONFIG.CLK_FREQ 25000000 [get_bd_cells cpu]
+set_property -dict [list CONFIG.CLK_FREQ $cpu_hz CONFIG.MUL_PIPE $mul_pipe] [get_bd_cells cpu]
 create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 control
 set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {1}] [get_bd_cells control]
 connect_bd_intf_net [get_bd_intf_pins ps/M_AXI_GP0] [get_bd_intf_pins control/S00_AXI]
@@ -82,9 +85,11 @@ if {[lindex $argv 1] eq "build"} {
     set hold_slack [get_property SLACK $hold_path]
     if {$setup_slack < 0 || $hold_slack < 0} { error "Timing not met; inspect timing_summary.rpt" }
     set summary [open $out/summary.json w]
-    puts $summary [format {{"cpu_hz":25000000,"setup_slack_ns":%s,"hold_slack_ns":%s,"timing_met":true}} $setup_slack $hold_slack]
+    puts $summary [format {{"cpu_hz":%d,"mul_pipe":%d,"setup_slack_ns":%s,"hold_slack_ns":%s,"timing_met":true}} $cpu_hz $mul_pipe $setup_slack $hold_slack]
     close $summary
     file copy -force $out/anv32.runs/impl_1/anv32_system_wrapper.bit $out/anv32.bit
     file copy -force $out/anv32.gen/sources_1/bd/anv32_system/hw_handoff/anv32_system.hwh $out/anv32.hwh
+    # For JTAG loading without PYNQ Linux (run_doom.tcl)
+    write_hw_platform -fixed -include_bit -force -file $out/anv32.xsa
     puts "Overlay: $out/anv32.bit and $out/anv32.hwh"
 }

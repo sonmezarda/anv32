@@ -171,6 +171,10 @@ module anv32_pynq #(
     bus_req_t host_req;
     bus_rsp_t host_rsp;
     logic host_error;
+    bus_req_t guest_req;
+    bus_rsp_t guest_rsp;
+    logic hold, reset_done;
+    logic [31:0] ddr_offset;
     tri i2c_sda, i2c_scl;
     anv32_axi_lite_slave control (
         .clk_i(clk_i), .rst_i(!rst_n_i),
@@ -195,14 +199,27 @@ module anv32_pynq #(
         .s_axi_rvalid(s_axi_rvalid),
         .s_axi_rready(s_axi_rready)
     );
+    // Mailbox between the PS (host) and the program on the core (guest). It
+    // keeps its configuration while soft_reset_i drains and resets the SoC.
+    anv32_host_periph #(.CLK_FREQ(CLK_FREQ)) host (
+        .clk_i(clk_i), .rst_i(!rst_n_i),
+        .core_rst_i(hold || reset_done), .reset_done_i(reset_done),
+        .axi_error_i((m_axi_i_rvalid && m_axi_i_rresp[1]) ||
+                     (m_axi_d_rvalid && m_axi_d_rresp[1]) ||
+                     (m_axi_d_bvalid && m_axi_d_bresp[1])),
+        .host_req_i(host_req), .host_rsp_o(host_rsp), .host_error_o(host_error),
+        .guest_req_i(guest_req), .guest_rsp_o(guest_rsp),
+        .hold_o(hold), .addr_offset_o(ddr_offset)
+    );
     anv32_soc #(
         .CORE_TYPE(CORE_TYPE), .MUL_PIPE(MUL_PIPE), .CLK_FREQ(CLK_FREQ),
-        .INIT_FILE(""), .HAS_EXT_RAM(1), .RESET_TO_EXT(1), .HAS_HOST(1),
+        .INIT_FILE(""), .HAS_EXT_RAM(1), .RESET_TO_EXT(1),
         .HAS_BOOTLOADER(0), .HAS_UART(0), .HAS_I2C(0), .HAS_NN(0)
     ) soc (
         .clk_i(clk_i), .rst_n_i(rst_n_i), .gpio_irq_i(1'b0), .uart_rx_i(1'b1),
         .uart_tx_o(), .i2c_sda_io(i2c_sda), .i2c_scl_io(i2c_scl), .debug_leds(debug_leds),
-        .ext_addr_offset_i(32'b0), .host_req_i(host_req), .host_rsp_o(host_rsp), .host_error_o(host_error),
+        .ext_addr_offset_i(ddr_offset), .soft_reset_i(hold), .reset_done_o(reset_done),
+        .ext_dev_req_o(guest_req), .ext_dev_rsp_i(guest_rsp),
         .m_axi_i_arid(m_axi_i_arid),
         .m_axi_i_araddr(m_axi_i_araddr),
         .m_axi_i_arlen(m_axi_i_arlen),

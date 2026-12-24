@@ -28,7 +28,7 @@ module anv32_host_periph
     logic tx_push, tx_pop, key_push, key_pop, publish, ack;
     logic [3:0] bad;
     wire [7:0] haddr = host_req_i.addr[7:0];
-    wire [11:0] gaddr = guest_req_i.addr[11:0];
+    wire [27:0] gaddr = guest_req_i.addr[27:0];   // no aliases in the 256 MiB region
 
     // synthesis translate_off
     initial if (FIFO_DEPTH < 2 || FIFO_DEPTH != (1 << PW))

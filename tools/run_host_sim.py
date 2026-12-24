@@ -8,12 +8,13 @@ from anv32_host import write_manifest
 
 
 def run_image(repo, image, out, core, cpu_hz, max_cycles, max_frames,
-              *, verbose=False, smoke=False, mul_pipe=False):
+              *, verbose=False, smoke=False, mul_pipe=False, keys=None):
     out = Path(out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     mdir = out / f"soc_{core}{'_mp' if mul_pipe else ''}"
     sources = run_core_tests.soc_sources() + [
-        "rtl/soc/bus/anv32_axi_lite_slave.sv", "fpga/pynq/anv32_pynq.sv",
+        "rtl/soc/bus/anv32_axi_lite_slave.sv",
+        "rtl/peripherals/host/anv32_host_periph.sv", "fpga/pynq/anv32_pynq.sv",
         "sim/tb/common/axi3_mem.sv", "sim/tb/soc/tb_host_soc.sv"]
     cmd = ["verilator", "-sv", "--binary", "--timing", "-Wall", "-Wno-fatal",
            *run_core_tests.QUIET_WARNINGS, "-O3", "-CFLAGS", "-O2", "-Mdir", str(mdir),
@@ -26,6 +27,8 @@ def run_image(repo, image, out, core, cpu_hz, max_cycles, max_frames,
     frames = out / f"frames_{core}.bin"
     cmd = [str(mdir / "Vtb_host_soc"), f"+prog={Path(image).resolve()}",
            f"+frames={frames}", f"+max_cycles={max_cycles}", f"+max_frames={max_frames}"]
+    if keys:
+        cmd.append(f"+keys={Path(keys).resolve()}")
     if smoke:
         cmd.append("+smoke")
     with (out / f"run_soc_{core}.log").open("w") as log:

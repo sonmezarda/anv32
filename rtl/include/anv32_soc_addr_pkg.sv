@@ -36,7 +36,7 @@ package anv32_soc_addr_pkg;
     localparam logic [31:0] DMA_BASE         = 32'h1002_0000;
     localparam logic [31:0] DMA_SIZE         = 32'h0001_0000;
 
-    // HAS_HOST populates the first 4 KiB of the external device region.
+    // External device port of anv32_soc (ext_dev_*); the PS mailbox on PYNQ-Z2
     localparam logic [31:0] EXT_DEVICE_BASE  = 32'h2000_0000;
     localparam logic [31:0] EXT_DEVICE_SIZE  = 32'h1000_0000;
 

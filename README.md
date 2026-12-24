@@ -115,7 +115,6 @@ external RAM ones, and builds without external RAM.
 | `HAS_BOOTLOADER` | `1` | UART bootloader in the top `BOOT_SIZE` (1 KiB) of the BRAM; needs UART and SYSCTRL |
 | `BOOT_BAUD` | `115_200` | Baud rate of the UART boot trigger |
 | `HAS_EXT_RAM` | `0` | External RAM at `0x8000_0000` behind an instruction and a data cache, each with an AXI3 master port (`anv32_soc` only) |
-| `HAS_HOST` | `0` | PS control and frame/console/input mailbox; needs external RAM, `RESET_TO_EXT` and no bootloader |
 | `RESET_TO_EXT` | `0` | Start the core at `0x8000_0000`, where another bus master has loaded the program; needs `HAS_EXT_RAM` and no bootloader |
 | `ICACHE_SIZE`, `ICACHE_LINE` | `8192`, `64` | Instruction cache size and line, in bytes |
 | `DCACHE_SIZE`, `DCACHE_LINE`, `DCACHE_WBUF` | `8192`, `32`, `4` | Data cache size and line in bytes, write buffer entries |
@@ -317,6 +316,7 @@ sw/              crt0, linker scripts, examples, FPGA programs, FreeRTOS port
 tools/           build, hex conversion, Spike diff, benchmark and MNIST scripts
 third_party/     FreeRTOS kernel, CoreMark, CV32E40P (submodules)
 fpga/gowin/      Gowin project
+fpga/pynq/       PYNQ-Z2 build: top level, Vivado and JTAG scripts
 fpga/eval/       core-only Fmax/utilization flow (Gowin, Vivado)
 docs/            memory map, simulation, benchmarks, roadmap, reports
 ```

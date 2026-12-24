@@ -192,6 +192,9 @@ def main() -> None:
                         help="legacy simulation device or PS-controlled SoC mailbox")
     parser.add_argument("--cpu-hz", type=int, default=50_000_000,
                         help="actual CPU clock used by Doom's millisecond clock")
+    parser.add_argument("--keys", type=Path,
+                        help="with --platform host: key script, lines of <frame> <Doom key code> <1 down, 0 up>")
+    parser.add_argument("--mul-pipe", action="store_true", help="with --platform host: MUL_PIPE=1")
     parser.add_argument("--build-only", action="store_true", help="emit ELF, binary and load manifest without simulation")
     parser.add_argument("--wad", type=Path, help="doom1.wad (default: Debian shareware package)")
     parser.add_argument("--max-cycles", type=int, default=1_500_000_000)
@@ -232,6 +235,9 @@ def main() -> None:
     if args.cpu_hz < 1000 or args.cpu_hz % 1000:
         parser.error("--cpu-hz must be a positive multiple of 1000")
 
+    if args.platform != "host" and (args.keys or args.mul_pipe):
+        parser.error("--keys and --mul-pipe need --platform host")
+
     repo = Path(__file__).resolve().parent.parent
     third_party = repo / "build/third_party"
     third_party.mkdir(parents=True, exist_ok=True)
@@ -249,7 +255,8 @@ def main() -> None:
     if args.platform == "host":
         import run_host_sim
         run_host_sim.run_image(repo, hex_file, out, args.core, args.cpu_hz,
-                               args.max_cycles, args.max_frames, verbose=args.verbose)
+                               args.max_cycles, args.max_frames, verbose=args.verbose,
+                               keys=args.keys, mul_pipe=args.mul_pipe)
         frames = out / f"frames_{args.core}.bin"
         conv = [sys.executable, repo / "tools/doom_frames.py", frames,
                 "--out-dir", out / f"frames_{args.core}", "--png", args.png]

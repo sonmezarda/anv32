@@ -121,7 +121,8 @@ class HostTests(unittest.TestCase):
         self.mmio.on_ack = lambda: self.buffer.__setitem__(slice(frame_offset, frame_offset+64000), bytes(64000))
         self.buffer.events.clear()
         self.assertEqual(self.host.frame(), palette+pixels)
-        self.assertEqual(self.buffer.events, ["invalidate", (h.ACK, 7)])
+        # Palette and pixels, both before the ACK
+        self.assertEqual(self.buffer.events, ["invalidate", "invalidate", (h.ACK, 7)])
 
     def test_bad_frame_pointer_does_not_ack(self):
         self.mmio.regs.update({h.STATUS: h.FRAME_READY, h.PALETTE: h.GUEST_BASE,

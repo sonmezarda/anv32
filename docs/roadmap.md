@@ -20,10 +20,10 @@ what comes next.
   simulation. With the instruction and data caches (`rtl/cache`) in front of
   a memory 20 cycles away, gameplay runs at about 1.6 CPI on `anv32im1` and
   1.75 on `anv32im2`, against 1.33 and 1.51 with single-cycle memory and
-  about 31 without caches. Running it on the PYNQ-Z2 needs DDR access over
-  AXI and a video output. A PS-controlled wrapper, loader and frame capture
-  path now run on the full SoC with shared AXI3 DDR models; see
-  [pynq_doom.md](pynq_doom.md). Physical DDR/timing and HDMI remain to test.
+  about 31 without caches. For the PYNQ-Z2, a PS-controlled wrapper runs it on
+  the full SoC with shared AXI3 DDR models, takes key events, and has a
+  loader that shows the game in a browser; see [pynq_doom.md](pynq_doom.md).
+  It has not been on the board yet. HDMI and a USB keyboard come after that.
 
 ## anv32i1 is frozen
 

@@ -109,6 +109,13 @@ class Host:
             raise ValueError("frame/palette pointer lies outside the allocated DDR buffer")
         return self.memory[offset:offset + size]
 
+    def _invalidate(self, guest_address, size):
+        # Slices of a PYNQ buffer know their own address, so only the frame
+        # is invalidated: doing all 32 MiB for each frame would be slow.
+        offset = guest_address - GUEST_BASE
+        part = self.buffer[offset:offset + size]
+        (part if hasattr(part, "invalidate") else self.buffer).invalidate()
+
     def console(self):
         data = bytearray()
         for _ in range(64):
@@ -134,11 +141,14 @@ class Host:
             return None
         seq = self.mmio.read(SEQUENCE)
         shape = self.mmio.read(SHAPE)
-        palette = self._slice(self.mmio.read(PALETTE), 1024)
-        pixels = self._slice(self.mmio.read(FRAME), (shape & 0xFFFF) * (shape >> 16))
+        palette_address, frame_address = self.mmio.read(PALETTE), self.mmio.read(FRAME)
+        frame_size = (shape & 0xFFFF) * (shape >> 16)
+        palette = self._slice(palette_address, 1024)
+        pixels = self._slice(frame_address, frame_size)
         # Reading bytes must follow invalidation and precede ACK. Once ACK is
         # sent the RISC-V core may immediately overwrite both buffers.
-        self.buffer.invalidate()
+        self._invalidate(palette_address, 1024)
+        self._invalidate(frame_address, frame_size)
         snapshot = bytes(palette) + bytes(pixels)
         self.mmio.write(ACK, seq)
         return snapshot

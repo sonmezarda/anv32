@@ -13,6 +13,8 @@ def main():
     parser.add_argument("--vivado", default=os.environ.get("VIVADO", "vivado"))
     parser.add_argument("--out-dir", type=Path, default=Path("build/pynq"))
     parser.add_argument("--board-repo", type=Path, help="local directory containing the extracted pynq-z2 board folder")
+    parser.add_argument("--mhz", type=int, choices=(25, 40, 50), default=25, help="clock for the whole design")
+    parser.add_argument("--mul-pipe", action="store_true", help="registered multiplier (MUL_PIPE=1)")
     parser.add_argument("--build", action="store_true", help="also run implementation and write bit/hwh")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
@@ -43,9 +45,9 @@ def main():
         parser.error("Windows/WSL output must be inside the checkout")
     cmd = [exe, "-mode", "batch", "-nojournal", "-log", project_path(out / "vivado.log"),
            "-source", project_path(root / "fpga/pynq/create_project.tcl"), "-tclargs", project_path(out),
-           "build" if args.build else "project"]
-    if args.board_repo:
-        cmd.append(project_path(args.board_repo))
+           "build" if args.build else "project",
+           project_path(args.board_repo) if args.board_repo else "",
+           str(args.mhz), str(int(args.mul_pipe))]
     if exe.lower().endswith(".bat"):
         # cmd.exe is needed for batch launch. Reject shell metacharacters in
         # arguments rather than interpreting a path as an extra shell command.
@@ -86,7 +88,7 @@ def main():
             pass  # preserve any other files in that directory
     if proc.returncode:
         raise SystemExit(f"Vivado failed ({proc.returncode}); see {out / 'tool.log'}")
-    required = ["anv32.xpr"] + (["anv32.bit", "anv32.hwh", "summary.json"] if args.build else [])
+    required = ["anv32.xpr"] + (["anv32.bit", "anv32.hwh", "anv32.xsa", "summary.json"] if args.build else [])
     if any(not (out / name).is_file() for name in required):
         raise SystemExit(f"Vivado did not produce the expected artifacts; see {out / 'tool.log'}")
     print(f"PYNQ project ready: {out / 'anv32.xpr'}")
